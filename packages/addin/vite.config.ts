@@ -44,8 +44,20 @@ function licenseFiles(): Plugin {
   };
 }
 
+/**
+ * MIAI's version står ét sted: packages/app/package.json (bumpes af auto-release.yml). Den sættes
+ * ind i add-in'et som __MIAI_VERSION__ (src/version.ts) – i dev-serveren, i `vite build` (også det
+ * hostede build på GitHub Pages) og i Vitest, som alle læser denne konfiguration.
+ */
+function appVersion(): string {
+  const pkg = JSON.parse(readFileSync(new URL("../app/package.json", import.meta.url), "utf8")) as { version?: unknown };
+  if (typeof pkg.version !== "string" || !pkg.version) throw new Error("packages/app/package.json mangler version.");
+  return pkg.version;
+}
+
 export default defineConfig(({ command, mode }) => ({
   plugins: [react(), licenseFiles()],
+  define: { __MIAI_VERSION__: JSON.stringify(appVersion()) },
   base: "./",
   server: command === "serve" ? { port: 3000, strictPort: true, https: devHttps() } : undefined,
   build: {

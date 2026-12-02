@@ -123,6 +123,11 @@ Hvert push til `main`, der rører app-koden, udgiver automatisk en ny release (`
 1. `release.yml` bygger macOS (dmg og zip, arm64 og x64) og Windows (NSIS, x64), signerer, hvis secrets er sat op, og laver en GitHub Release.
 2. Pages kopierer filerne og opdateringsfeedet (`latest*.yml`) til `<pages-url>/updates/`, hvor appen henter opdateringer.
 
+**Versionen står ét sted:** `version` i `packages/app/package.json`. Den skal ikke skrives andre steder i koden:
+- Bridgen læser den ved start (`packages/bridge/src/version.ts`) og oplyser den i `/api/health`, på statussiden og i appens menu. Det gælder også `npm run dev:bridge` og `npm start`, og i MIAI App er det appens egen `package.json` – så en udviklerudgave oplyser `<version>-dev.<kørselsnummer>`.
+- Add-in'et får den sat ind af Vite (`define` i `packages/addin/vite.config.ts` → `src/version.ts`) i dev-serveren, i `npm run build` og i det hostede build på Pages. Den bruges af den direkte backends `health()`. Tallet følger den commit, der bygges: det hostede add-in får det nye tal, når Pages bygges igen efter udgivelsen (det starter `release.yml` selv).
+- `version.test.ts` i `bridge` og `addin` fejler, hvis `health` oplyser andet end pakkeversionen, og `diagnose.spec.ts` tjekker, at forbindelsestjekket viser den.
+
 **Udviklerudgave (ADR-0016, tillæg):** hvert push til `main`, der rører appen, bygger en `.dmg` til Apple Silicon og en installer til Windows (x64) i `dev-build.yml` med version `<version>-dev.<kørselsnummer>` og lægger dem som forhåndsudgivelsen `dev`. Der udgives kun, når begge er bygget. Pages serverer dem under `<pages-url>/dev/`, og appens menu viser *Hent udviklerudgave …*, når der er en nyere til din platform. Workflowet kan også startes manuelt (Actions → Udviklerudgave); fra andre grene end `main` bygges der kun, og filerne ligger som artefakter på kørslen. Tjekliste på en rigtig Mac:
 - Menupunktet dukker op i en ældre udgave og åbner hentningen i browseren.
 - Appen kan godkendes i Systemindstillinger → Anonymitet & sikkerhed → *Åbn alligevel* og starter bagefter.

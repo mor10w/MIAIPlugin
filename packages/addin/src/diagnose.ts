@@ -118,9 +118,9 @@ export async function diagnose(o: DiagnoseOptions): Promise<DiagResult> {
 
   await step("bridge", async () => {
     try {
-      // Versionen fra health vises ikke: bridgen oplyser sit eget pakkenummer, ikke den udgivne version af MIAI.
-      await backend.health();
-      return { status: "ok", text: t("diagBridgeOk") };
+      // Versionen er MIAI's udgivne version (packages/app/package.json), som bridgen læser ved start.
+      const { version } = await backend.health();
+      return { status: "ok", text: t("diagBridgeOk", { version }) };
     } catch (err) {
       if ((err as { code?: string })?.code === "TOKEN") return { status: "fail", text: t("diagBridgeToken"), hint: t("tokenHelp") };
       return { status: "fail", text: t("diagBridgeDown"), detail: (err as Error)?.message, hint: t("diagHintBridge") };

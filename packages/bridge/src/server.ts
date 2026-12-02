@@ -33,6 +33,7 @@ import { folderAllowed, KnowledgeIndex } from "./knowledge/index.js";
 import { extractText, isSupported } from "./knowledge/extract.js";
 import { openFile } from "./knowledge/open.js";
 import { pickLang, renderStatusPage } from "./statusPage.js";
+import { VERSION } from "./version.js";
 
 /** Loft for en opgaveforespørgsel: op til seks billeder a 4 mio. tegn plus kontekst. */
 const TASK_BODY_LIMIT = 28 * 1024 * 1024;
@@ -43,7 +44,8 @@ const MAX_EXTRACT_CHARS = 200_000;
 export const BRIDGE_CSP =
   "connect-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; form-action 'none'; base-uri 'self'";
 
-export const VERSION = "0.1.0";
+/** MIAI's version (packages/app/package.json) – eksporteres herfra til main.ts og MIAI App. */
+export { VERSION };
 const KEY_MASK = "********";
 
 export interface ServerOptions {

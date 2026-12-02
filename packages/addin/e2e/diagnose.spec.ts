@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test, type Taskpane } from "./fixtures/test";
 
@@ -5,6 +6,9 @@ import { expect, test, type Taskpane } from "./fixtures/test";
  * Forbindelsestjekket (#101): Indstillinger → Forbindelse → "Fejlsøg forbindelsen" går kæden fra
  * panelet til modellen igennem trin for trin og stopper ved det første, der fejler.
  */
+
+/** MIAI's version står ét sted (packages/app/package.json); bridgen skal oplyse netop den. */
+const APP_VERSION = (JSON.parse(readFileSync(new URL("../../app/package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 const EXCEL = { host: "Excel" as const, apiSets: { ExcelApi: "1.10" }, excel: { sheet: "Ark1", values: [["By"], ["Aarhus"]] } };
 const ALL_OK = "Alt virker: et kald når hele vejen til modellen og tilbage.";
@@ -45,7 +49,7 @@ for (const mode of ["direct", "bridge"] as const) {
     await expect(step(tp, "mode")).toContainText(
       mode === "bridge" ? "Via MIAI Bridge. Panelet er indlæst fra https://" : "Direkte forbindelse. Panelet er indlæst fra https://",
     );
-    if (mode === "bridge") await expect(step(tp, "bridge")).toContainText("Bridgen svarer, og adgangstokenet er godkendt.");
+    if (mode === "bridge") await expect(step(tp, "bridge")).toContainText(`Bridgen svarer (version ${APP_VERSION}), og adgangstokenet er godkendt.`);
     await expect(step(tp, "server")).toContainText(/http:\/\/127\.0\.0\.1:\d+\/v1 svarer\. Antal modeller: 1\./);
     await expect(step(tp, "model")).toContainText("Der er ikke valgt en standardmodel, så MIAI bruger serverens første: qwen3:4b.");
     await expect(step(tp, "answer")).toContainText(/qwen3:4b svarede\. Første tegn efter \d+,\d s, i alt \d+,\d s\./);
@@ -67,6 +71,7 @@ for (const mode of ["direct", "bridge"] as const) {
     const report = (await copied(page))!;
     expect(report).toContain("MIAI forbindelsestjek");
     expect(report).toContain("[OK] Svar fra modellen: qwen3:4b svarede.");
+    if (mode === "bridge") expect(report).toContain(`[OK] MIAI Bridge: Bridgen svarer (version ${APP_VERSION}), og adgangstokenet er godkendt.`);
     expect(report).toMatch(/Panel: https:\/\/[^\s?]+\/taskpane\.html \((direct|bridge)\)/);
     // Adressen står uden forespørgselsdelen, hvor bridgens token ligger.
     expect(report).not.toContain("?");

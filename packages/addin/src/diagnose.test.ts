@@ -12,7 +12,7 @@ function fake(mode: BackendMode = "direct", over: Partial<Settings> = {}) {
   const calls: { id: string; req: TaskRequest }[] = [];
   const state = {
     settings: Settings.parse({ ...defaultSettings(), ...over }),
-    health: async (): Promise<unknown> => ({ ok: true, version: "0.2.0", endpoint: { id: "ollama", baseUrl: "x", reachable: true } }),
+    health: async (): Promise<unknown> => ({ ok: true, version: "1.2.3", endpoint: { id: "ollama", baseUrl: "x", reachable: true } }),
     probe: { ok: true, models: ["qwen3:4b", "qwen3:32b"] } as ProbeResult,
     events: [{ type: "meta", model: "qwen3:4b", endpoint: "ollama" }, { type: "delta", text: "OK" }, { type: "done" }] as TaskEvent[],
     runFails: undefined as Error | undefined,
@@ -184,7 +184,7 @@ describe("forbindelsestjekket (#101)", () => {
     const { steps } = await run(fake("bridge"));
     expect(steps.map((s) => s.id)).toEqual(["mode", "bridge", "server", "model", "answer"]);
     expect(steps[0].text).toContain("Via MIAI Bridge");
-    expect(steps[1]).toMatchObject({ status: "ok", text: "Bridgen svarer, og adgangstokenet er godkendt." });
+    expect(steps[1]).toMatchObject({ status: "ok", text: "Bridgen svarer (version 1.2.3), og adgangstokenet er godkendt." });
   });
 
   it("bridge-tilstand: et afvist token stopper tjekket med vejledningen i at geninstallere", async () => {
