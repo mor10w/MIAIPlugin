@@ -77,6 +77,28 @@ describe("looksLikeEditRequest", () => {
     }
   });
 
+  it("en tabel spredt på rækker og kolonner (regression: 'formattere' med dobbelt t blev ikke genkendt)", () => {
+    for (const p of [
+      "Kan du formattere det så der bliver spredt rundt på flere rækker og kolonner?",
+      "Formattér tabellen",
+      "Fordel tallene i hver sin kolonne",
+      "Del teksten op i kolonner",
+      "Sæt tabellen ind i arket",
+      "Skriv tallene i cellerne",
+      "Spread the values across separate columns",
+      "Put the table into the sheet",
+    ]) {
+      expect(looksLikeEditRequest(p), p).toBe(true);
+    }
+    for (const p of [
+      "Hvordan er tallene fordelt i kolonnerne?",
+      "Hvor mange rækker og kolonner er der i arket?",
+      "Lav en tabel der viser en 5 døgns vejrudsigt for Bornholm",
+    ]) {
+      expect(looksLikeEditRequest(p), p).toBe(false);
+    }
+  });
+
   it("returnerer false på tom tekst", () => {
     expect(looksLikeEditRequest("")).toBe(false);
   });

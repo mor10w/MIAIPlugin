@@ -38,6 +38,16 @@ const EXCEL_CHART_RULES =
   "Keep the whole answer short: the sentence, the table, and at most three lines below it for units, currency, method and sources. Never show your calculations, intermediate lists or a plan of what you will do. " +
   "Diagrams of structure (flows, hierarchies, relations) are still drawn with mermaid.";
 
+/**
+ * Tabeller i Excel-chatten skal kunne skrives i cellerne: knappen under svaret lægger hver
+ * Markdown-celle i sin egen Excel-celle. En celle som "7° / 2°, 0 mm, vind 8 m/s" kan Excel ikke
+ * regne på, så hvert mål får sin egen kolonne med enheden i overskriften, og tal er rene tal.
+ */
+const EXCEL_TABLE_RULES =
+  "In Excel, a table of data in your answer is meant for the sheet: the user can write it into the cells with a button below your answer, one Markdown cell per Excel cell. " +
+  "So put ONE value in each cell: give every measure its own column with the unit in the header (e.g. 'Max °C', 'Min °C', 'Rain mm', 'Wind m/s') instead of combining several values in one cell, and write numbers as plain numbers with a decimal point, without units or thousands separators. " +
+  "Prefer one long table with one row per item (e.g. one row per place and day, with the place and the day in their own columns) over several tables or a wide table whose cells hold several values.";
+
 /** Mermaids diagram over tal (xychart-beta) er strengt: kun tal i serierne, og etiketter i anførselstegn. */
 const MERMAID_CHART_RULES =
   'For a chart of numbers in mermaid use xychart-beta: write the x-axis as a list of double-quoted labels without line breaks, e.g. x-axis ["1. nov", "2. nov"]; every line or bar is a list of plain numbers only – never null, text or empty slots – with exactly one number per x-axis label. A series cannot start later on the axis: put history and forecast in one series, or repeat the history in the second series. ';
@@ -690,6 +700,7 @@ export const TASKS: TaskDefinition[] = [
             (ctx.host === "excel" ? "" : MERMAID_CHART_RULES) +
             "The add-in shows the figure and has a button that inserts it into the document as an image – never explain how to insert or export it, and never mention copy/paste, Mermaid Live, plugins or other external tools.",
           ctx.host === "excel" ? EXCEL_CHART_RULES : undefined,
+          ctx.host === "excel" ? EXCEL_TABLE_RULES : undefined,
           ctx.host === "excel" ? EXCEL_SCOPE_RULES : undefined,
           // Henvisninger kan klikkes i add-in'et (#22), så svaret skal pege præcist på stedet.
           ctx.host === "excel"
