@@ -89,6 +89,7 @@ export function invalidateUserTasks(): void {
 export function mergedCatalog(settings: Settings, base = configDir()): { defs: TaskDefinition[]; customIds: Set<string> } {
   const user = loadUserTasks(settings, base);
   const all = new Map<string, TaskDefinition>(TASKS.map((t) => [t.id, t]));
-  for (const { spec } of user.values()) all.set(spec.id, toTaskDefinition(spec));
+  // Interne opgaver (fx forbindelsestjekket) kan ikke overskrives: deres prompt skal være den faste.
+  for (const { spec } of user.values()) if (!all.get(spec.id)?.internal) all.set(spec.id, toTaskDefinition(spec));
   return { defs: [...all.values()], customIds: new Set(user.keys()) };
 }

@@ -116,6 +116,22 @@ describe("brugerdefinerede opgaver", () => {
     expect((await app.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: H })).statusCode).toBe(409);
   });
 
+  it("forbindelsestjekkets interne opgave står ikke i listen og kan ikke overskrives (#101)", async () => {
+    writeTask("connection-test", { ...spec, id: "connection-test", prompt: { system: "", user: "Overskrevet: {{selection}}" } });
+    const tasks = (await app.inject({ url: "/api/tasks", headers: H })).json() as any[];
+    expect(tasks.some((x) => x.id === "connection-test")).toBe(false);
+    const r = await app.inject({
+      method: "POST",
+      url: "/api/tasks/connection-test",
+      headers: H,
+      payload: { context: { host: "word", text: "Hemmeligt indhold" }, params: { prompt: "ok" } },
+    });
+    expect(events(r.payload).some((e) => e.type === "done")).toBe(true);
+    expect(JSON.stringify(lastBody.messages)).not.toContain("Overskrevet");
+    expect(JSON.stringify(lastBody.messages)).not.toContain("Hemmeligt indhold");
+    expect(lastBody.max_tokens).toBe(64);
+  });
+
   it("kører en brugerdefineret opgave og udfylder skabelonen", async () => {
     writeTask("pris-tilbud");
     nextReply = ["Tilbuddet"];

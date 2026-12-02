@@ -4,7 +4,15 @@ import { DiagramResult } from "../diagram.js";
 import { DesignPlan, DESIGN_GUIDE } from "../design.js";
 import { AgentPlan, agentToolGuide, MAX_AGENT_ACTIONS, numberedRows, renderExcelStructure, renderParagraphs, renderSlides, traceKinds } from "../agent.js";
 import { citableParagraphs, renderCitableParagraphs } from "../paragraphRefs.js";
-import { CELL_ASK_OPTIMIZED_TOKENS, CELL_ASK_TASK, isExcelRange, type TaskDefinition, type TextFormat } from "./definition.js";
+import {
+  CELL_ASK_OPTIMIZED_TOKENS,
+  CELL_ASK_TASK,
+  CONNECTION_TEST_TASK,
+  CONNECTION_TEST_TOKENS,
+  isExcelRange,
+  type TaskDefinition,
+  type TextFormat,
+} from "./definition.js";
 import { doc, EXCEL_SCOPE_RULES, LANG_OPTIONS, ONLY_RESULT, sourcesBlock, system, TONE_OPTIONS, user } from "./prompts.js";
 import { FormulaResult, GrammarResult, SlidesResult } from "./results.js";
 
@@ -735,6 +743,26 @@ export const TASKS: TaskDefinition[] = [
           : system({ ...req, context: { ...req.context, host: "excel" } }, rule, req.sources.length ? sourcesBlock(req.sources) : undefined);
       return [sys, user(req.params.prompt?.trim(), input ? doc(input) : undefined)];
     },
+  },
+  {
+    // Forbindelsestjekket (#101): viser, at kæden fra add-in'et til modellen virker, og hvor lang tid
+    // et svar tager. Kaldes kun fra tjekket – derfor ingen hosts. Beskederne er faste: hverken
+    // dokumentets indhold eller det, kalderen sender som prompt, kommer med.
+    id: CONNECTION_TEST_TASK,
+    internal: true,
+    label: { da: "Forbindelsestjek", en: "Connection check" },
+    description: { da: "Et kort testkald, der viser, at modellen svarer.", en: "A short test call that shows the model responds." },
+    hosts: [],
+    input: "prompt",
+    output: { kind: "text", format: "plain" },
+    params: [],
+    applyModes: [],
+    temperature: 0,
+    tuning: () => ({ noTools: true, noThinking: true, maxTokens: CONNECTION_TEST_TOKENS }),
+    buildMessages: () => [
+      { role: "system", content: "This is a connection test. Reply with only the word OK." },
+      { role: "user", content: "OK?" },
+    ],
   },
 ];
 

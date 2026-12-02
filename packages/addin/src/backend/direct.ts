@@ -196,7 +196,7 @@ export class DirectBackend implements Backend {
   }
 
   async tasks(): Promise<TaskView[]> {
-    const views = TASKS.map((t) => toTaskView(t));
+    const views = TASKS.filter((t) => !t.internal).map((t) => toTaskView(t));
     for (const c of this.loadCustom()) views.push(toTaskView(toTaskDefinition(c.spec), true));
     return views;
   }

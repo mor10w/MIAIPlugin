@@ -154,7 +154,7 @@ export async function buildServer({
 
   app.get("/api/tasks", async () => {
     const cat = mergedCatalog(store.getSettings(), store.dir);
-    return cat.defs.map((t) => toTaskView(t, cat.customIds.has(t.id)));
+    return cat.defs.filter((t) => !t.internal).map((t) => toTaskView(t, cat.customIds.has(t.id)));
   });
 
   app.get("/api/models", async (req, reply) => {
