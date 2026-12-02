@@ -84,6 +84,9 @@ const da = {
   agentSuggestCta: "Gør det med agenten",
   chartSuggestTitle: "Vil du have grafen som et rigtigt Excel-diagram?",
   chartSuggestText: "Agenten skriver tallene i arket og laver diagrammet. Intet ændres, før du har godkendt planen.",
+  tableSuggestTitle: "Skal tabellen stå pænt i arket?",
+  tableSuggestText:
+    "„Skriv i celler“ sætter tabellen ind fra den markerede celle. Agenten kan også lægge den i et tomt område og formatere den som en Excel-tabel.",
   chatAct: "Må ændre dokumentet",
   chatActHint: "Beder du om en ændring, foreslår MIAI konkrete handlinger her i samtalen. Intet ændres, før du har godkendt dem.",
   chatPlanning: "Planlægger ændringerne…",
@@ -631,6 +634,8 @@ const en: Dict = {
   agentSuggestCta: "Do it with the agent",
   chartSuggestTitle: "Want the graph as a real Excel chart?",
   chartSuggestText: "The agent writes the numbers to the sheet and creates the chart. Nothing changes until you approve the plan.",
+  tableSuggestTitle: "Want the table laid out in the sheet?",
+  tableSuggestText: "“Write to cells” puts the table in from the selected cell. The agent can also place it in an empty area and format it as an Excel table.",
   chatAct: "May change the document",
   chatActHint: "When you ask for a change, MIAI proposes concrete actions here in the conversation. Nothing changes until you approve them.",
   chatPlanning: "Planning the changes…",

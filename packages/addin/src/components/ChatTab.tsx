@@ -14,7 +14,9 @@ import {
 } from "@fluentui/react-icons";
 import {
   attachmentsText,
-  chartMaterial,
+  chatMaterial,
+  answerHasData,
+  hasMarkdownTable,
   citableParagraphs,
   MAX_ATTACHMENTS,
   type AgentPlan,
@@ -376,7 +378,13 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       const plan = final.result as AgentPlan | undefined;
       if (final.status === "done" && plan) setMessages((m) => [...m, { role: "assistant", content: plan.summary, model: final.model, plan, planCtx: ctx }]);
     };
-    if (canAct && act && (opts.plan || looksLikeEditRequest(prompt))) return makePlan(extra);
+    if (canAct && act && (opts.plan || looksLikeEditRequest(prompt))) {
+      // "Formatér det" lige efter et svar med en tabel: tabellen er det, der skal i arket, så den går
+      // med som materiale – ikke kun som historik, som en lille model let overser.
+      const prev = messages.at(-1);
+      const data = !opts.plan && !extra.material && prev?.role === "assistant" && !prev.plan && answerHasData(prev.content) ? prev.content : undefined;
+      return makePlan(data ? { ...extra, material: chatMaterial([data]).slice(0, 3_900) } : extra);
+    }
     const ctx = useContext
       ? await adapter.getContext({ wholeDocumentFallback: true, overview: "stats", numbered: true }).catch(() => ctxRef.current)
       : { host: adapter.host, text: "", isWholeDocument: false };
@@ -398,8 +406,18 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
   // "Indsæt som billede" kun når svaret faktisk indeholder en ```mermaid- eller ```svg-figur.
   // Et diagram, mermaid ikke kan tegne, kan heller ikke indsættes – så vises knappen ikke.
   const [diagramErrors, setDiagramErrors] = useState<Record<number, string>>({});
+  // I Excel skrives en tabel i svaret i cellerne – "Skriv i celler" er så det naturlige valg.
   const modesFor = (content: string, i: number): ApplyMode[] =>
-    adapter.supports("image") && extractGraphic(content) && !diagramErrors[i] ? ["image", ...modes] : modes;
+    adapter.supports("image") && extractGraphic(content) && !diagramErrors[i]
+      ? ["image", ...modes]
+      : adapter.host === "excel" && adapter.supports("cells") && hasMarkdownTable(content)
+        ? ["cells", ...modes.filter((x) => x !== "cells")]
+        : modes;
+  /** Chattens svar til og med svar nr. i – agenten får det seneste med tal, også når det står længere oppe. */
+  const answersUpTo = (i: number) => messages.slice(0, i + 1).flatMap((m) => (m.role === "assistant" && !m.plan ? [m.content] : []));
+  /** Hvilket forslag om agenten, svaret giver anledning til i Excel: et diagram, en tabel eller ingen særlig. */
+  const excelOffer = (content: string) =>
+    adapter.host !== "excel" ? undefined : drawsChart(content) ? "chart" : hasMarkdownTable(content) ? "table" : undefined;
   const lastAssistant = messages.map((m) => m.role).lastIndexOf("assistant");
 
   const suggestions =
@@ -511,33 +529,28 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
                     }}
                     copyText={m.content}
                   />
-                  {onUseAgent &&
-                    canAct &&
-                    lastUserPrompt &&
-                    (looksLikeEditRequest(lastUserPrompt) || refersToAgent(m.content) || (adapter.host === "excel" && drawsChart(m.content))) && (
-                      <div className={s.agentSuggest}>
-                        <span>
-                          <Text weight="semibold">{t(adapter.host === "excel" && drawsChart(m.content) ? "chartSuggestTitle" : "agentSuggestTitle")}</Text>
-                          <br />
-                          <Caption1 className={s.muted}>
-                            {t(adapter.host === "excel" && drawsChart(m.content) ? "chartSuggestText" : "agentSuggestText")}
-                          </Caption1>
-                        </span>
-                        <Button
-                          size="small"
-                          appearance="primary"
-                          icon={<Flash20Regular />}
-                          // Må chatten ændre dokumentet, laves planen her i samtalen; ellers på fanen Handlinger.
-                          onClick={() =>
-                            act
-                              ? void send(lastUserPrompt, { plan: true, echo: false, extra: { material: chartMaterial(m.content).slice(0, 3_900) } })
-                              : onUseAgent({ prompt: lastUserPrompt, material: chartMaterial(m.content) })
-                          }
-                        >
-                          {t("agentSuggestCta")}
-                        </Button>
-                      </div>
-                    )}
+                  {onUseAgent && canAct && lastUserPrompt && (looksLikeEditRequest(lastUserPrompt) || refersToAgent(m.content) || excelOffer(m.content)) && (
+                    <div className={s.agentSuggest}>
+                      <span>
+                        <Text weight="semibold">{t(`${excelOffer(m.content) ?? "agent"}SuggestTitle` as const)}</Text>
+                        <br />
+                        <Caption1 className={s.muted}>{t(`${excelOffer(m.content) ?? "agent"}SuggestText` as const)}</Caption1>
+                      </span>
+                      <Button
+                        size="small"
+                        appearance="primary"
+                        icon={<Flash20Regular />}
+                        // Må chatten ændre dokumentet, laves planen her i samtalen; ellers på fanen Handlinger.
+                        onClick={() =>
+                          act
+                            ? void send(lastUserPrompt, { plan: true, echo: false, extra: { material: chatMaterial(answersUpTo(i)).slice(0, 3_900) } })
+                            : onUseAgent({ prompt: lastUserPrompt, material: chatMaterial(answersUpTo(i)) })
+                        }
+                      >
+                        {t("agentSuggestCta")}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

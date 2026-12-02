@@ -29,7 +29,8 @@ const DA_VERBS = [
   "korrigér|korrigere?",
   "rediger(?:e)?",
   // Formatering og opbygning (især Excel og PowerPoint).
-  "formatér|formater(?:e)?",
+  // Også med dobbelt t ("formattere"), som mange skriver.
+  "formatt?ér|formatt?er(?:e)?",
   "sortér|sorter(?:e)?",
   "fremhæv(?:e|er)?",
   "konvertér|konverter(?:e)?",
@@ -52,6 +53,13 @@ const DA_PHRASES = [
   // "… vendt, så rækker bliver til kolonner", "byt om på rækker og kolonner".
   "rækker(?:ne)?\\s+[^?]{0,30}?til\\s+kolonner|kolonner(?:ne)?\\s+[^?]{0,30}?til\\s+rækker",
   "byt(?:te)?\\s+(?:om\\s+på\\s+)?rækker(?:ne)?\\s+og\\s+kolonner",
+  // "… så det bliver spredt (rundt) på flere rækker og kolonner", "fordel tallene i hver sin kolonne", "del teksten op i kolonner".
+  // Ikke "fordelt" eller "kolonnerne": "Hvordan er tallene fordelt i kolonnerne?" er et spørgsmål.
+  "(?:spred(?:t|te|e|er)?|fordel(?:e|er)?)\\s+[^?]{0,40}?(?:på|i|over)\\s+(?:flere\\s+|hver\\s+sin\\s+|hver\\s+sine\\s+|separate\\s+|forskellige\\s+|egne\\s+)?(?:række|kolonne|celle)r?(?![\\p{L}])",
+  "del\\s+[^?]{0,30}?op\\s+i\\s+(?:flere\\s+|separate\\s+|hver\\s+sin\\s+)?(?:rækker|kolonner|celler)",
+  // "Sæt tabellen ind i arket", "skriv tallene i cellerne".
+  "sæt\\s+[^?]{0,40}?\\s+ind\\s+i\\s+(?:arket|regnearket|cellerne|dokumentet)",
+  "skriv\\s+[^?]{0,60}?(?:i|ind\\s+i)\\s+(?:arket|regnearket|cellerne)",
 ];
 const EN = [
   "add(?:s|ed|ing)?",
@@ -69,6 +77,8 @@ const EN = [
   "transpos(?:e|es|ed|ing)",
   "pivot\\s+(?:the|this|that|it|my|these)",
   "rows\\s+(?:in)?to\\s+columns|columns\\s+(?:in)?to\\s+rows",
+  "(?:spread|split)\\s+[^?]{0,40}?(?:across|over|into)\\s+(?:multiple\\s+|separate\\s+|several\\s+)?(?:rows|columns|cells)",
+  "put\\s+[^?]{0,40}?(?:in|into)\\s+the\\s+(?:sheet|spreadsheet|cells|workbook)",
   "make\\s+[\\p{L}\\s]{0,30}?(?:shorter|longer|simpler|clearer|nicer|prettier|modern|readable|a\\s+(?:heading|bullet|list|table))",
 ];
 
