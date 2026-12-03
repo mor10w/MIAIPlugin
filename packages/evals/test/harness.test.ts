@@ -72,7 +72,8 @@ describe("eval-sættet", () => {
   it("bruger kun eksisterende opgaver, og alle indbyggede opgaver er dækket", () => {
     const ids = new Set(TASKS.map((t) => t.id));
     for (const c of cases) expect(ids.has(c.task), c.id).toBe(true);
-    for (const id of ids)
+    // Interne opgaver (forbindelsestjekket) er ikke arbejde for brugeren og har ingen case.
+    for (const id of TASKS.filter((t) => !t.internal).map((t) => t.id))
       expect(
         cases.some((c) => c.task === id),
         id,

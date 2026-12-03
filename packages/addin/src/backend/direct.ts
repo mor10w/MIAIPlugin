@@ -40,9 +40,9 @@ import {
   ORG_CONFIG_FILE,
 } from "@miai/shared";
 import { localNetworkAccess } from "./localNetwork";
+import { VERSION } from "../version";
 import type { Backend, UserTaskInfo } from "./types";
 
-const VERSION = "0.1.0";
 const KEY_SETTINGS = "miai.settings.v1";
 const KEY_POLICY = "miai.policy.v1";
 /** Brugerdefinerede opgaver (F14): browseren kan ikke læse mapper, så filerne gemmes i localStorage. */
@@ -196,7 +196,7 @@ export class DirectBackend implements Backend {
   }
 
   async tasks(): Promise<TaskView[]> {
-    const views = TASKS.map((t) => toTaskView(t));
+    const views = TASKS.filter((t) => !t.internal).map((t) => toTaskView(t));
     for (const c of this.loadCustom()) views.push(toTaskView(toTaskDefinition(c.spec), true));
     return views;
   }

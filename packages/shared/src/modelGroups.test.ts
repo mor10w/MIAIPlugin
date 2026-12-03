@@ -5,7 +5,8 @@ import { Settings } from "./types.js";
 
 describe("model pr. opgavetype", () => {
   it("hver indbygget opgave hører til præcis én type – også nye opgaver skal placeres", () => {
-    for (const task of TASKS) {
+    // Interne opgaver (forbindelsestjekket) kaldes altid med en bestemt model og har ingen type.
+    for (const task of TASKS.filter((t) => !t.internal)) {
       const groups = MODEL_GROUPS.filter((g) => (g.tasks as readonly string[]).includes(task.id));
       expect(
         groups.map((g) => g.id),

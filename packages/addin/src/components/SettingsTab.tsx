@@ -58,6 +58,7 @@ import { useBackend } from "../backend";
 import { ui } from "../theme";
 import { useI18n } from "../i18n";
 import { SetupGuide } from "./SetupGuide";
+import { ConnectionCheck } from "./ConnectionCheck";
 import { CellSection, cellFunctionsAvailable } from "./CellFunctions";
 import type { HostAdapter } from "../hosts";
 import { ModelContext } from "./ModelContext";
@@ -466,6 +467,8 @@ export function SettingsTab({
               </Button>
               {testing && <Spinner size="tiny" />}
             </div>
+            {/* Hvor stopper kæden fra panelet til modellen? (#101) */}
+            <ConnectionCheck host={adapter?.host ?? "unknown"} />
           </AccordionPanel>
         </AccordionItem>
 

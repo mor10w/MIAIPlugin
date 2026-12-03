@@ -57,6 +57,7 @@ Host-adaptere: Word, Excel, PowerPoint og Outlook (`hosts/outlook.ts`, Mailbox-A
   - `DirectBackend`: kører `executeTask` i webviewet. Indstillinger og politik gemmes i `localStorage` med fallback til hukommelse; brugerdefinerede opgaver (F14) og audit-loggen (ringbuffer, maks. 200 poster) ligeså. Ved forbindelsesfejl vises præcis CORS-vejledning for add-in'ets origin; har browseren afvist lokal netværksadgang (Chrome og Edge, `localNetwork.ts`), vises det i stedet. Ved central udrulning henter den `miai-config.json` fra add-in'ets egen adresse: organisationens låste politik og standardindstillinger (ADR-0015).
   - `BridgeBackend`: kalder `/api/*` på samme origin og læser SSE-strømmen.
 - **Regnearksfunktioner** (`src/cell`, #80, ADR-0018): `=MIAI.ASK()` og `=MIAI.MODELS()` i Excel. `functions.ts` registrerer dem med `CustomFunctions.associate` og kalder opgaven `cell-ask` gennem backend'en; `queue.ts` er køen med loft og Stop, `cache.ts` den vedvarende cache, og `value.ts` gør svaret til en celleværdi. De kræver Excels shared runtime, som manifesterne til Word, Excel og PowerPoint slår til i Excel (bridge, dev og hostet).
+- **Forbindelsestjek** (`src/diagnose.ts`, #101): Indstillinger → **Fejlsøg forbindelsen** går kæden igennem gennem den almindelige backend – panelets adresse og tilstand, bridgens `health` (med bridgens version), modelserveren (`probe`), de valgte modeller, et testkald og i Excel regnearksfunktionernes runtime – og stopper ved det første led, der fejler. Testkaldet er den interne opgave `connection-test` (`internal: true`: fast prompt, ingen værktøjer, højst 64 tokens; står ikke i nogen opgaveliste og kan ikke overskrives af en brugerdefineret opgave), så tjekket følger samme indstillinger, politik og vej som en almindelig opgave i både direkte tilstand og via bridgen. I Excel køres det én gang til gennem funktionernes kø (`CellRuntime.selfTest`, uden om cachen). `formatReport` laver teksten til support og fjerner API-nøgle og token.
 - **Host-adaptere**:
 
 ```ts
@@ -81,7 +82,7 @@ Node.js-service (Fastify) på `https://127.0.0.1:44321`. Serverer add-in'ets fil
 
 | Endpoint | Formål |
 |----------|--------|
-| `GET  /api/health` | Status og om den aktive endpoint svarer |
+| `GET  /api/health` | Status, MIAI's version og om den aktive endpoint svarer |
 | `GET  /api/models` | Modeller fra endpointens `/v1/models` |
 | `GET  /api/tasks` | Opgavekatalog (indbygget + brugerdefineret) |
 | `POST /api/tasks/{id}` | Kør opgave (indbygget eller brugerdefineret); svar som SSE (`TaskEvent`) |
