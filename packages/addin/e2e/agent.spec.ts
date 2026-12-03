@@ -687,3 +687,54 @@ test("chatten bevares ved faneskift: svaret skrives færdigt, planen kan stadig 
   await tp.page.getByRole("button", { name: "Udfør 1 handling" }).click();
   await expect(tp.page.getByText("1 af 1 handlinger udført.")).toBeVisible();
 });
+
+test("Excel-chat: 'formattér det' efter en tabel – agenten får tabellen som materiale, også via knappen", async ({ open }) => {
+  const tp = await open({ host: "Excel", apiSets: { ExcelApi: "1.10" }, excel: { sheet: "Ark1", values: [["Note"]] } });
+  await tp.tab("Chat");
+  const table = "Vejret:\n\n| Sted | Vejr |\n|---|---|\n| Rønne | 4° / 2°, 0 mm |";
+  const ask = async (prompt: string) => {
+    await tp.page.getByPlaceholder("Spørg om dit dokument…").fill(prompt);
+    await tp.page.keyboard.press("Enter");
+  };
+  tp.model.reply = () => ({ stream: [table] });
+  await ask("Lav en tabel med vejret i Rønne");
+  await expect(tp.page.getByText("Skal tabellen stå pænt i arket?")).toBeVisible();
+
+  // Regression: "formattere" (dobbelt t) blev ikke genkendt, og knappen gav agenten svaret om layoutet, ikke tabellen.
+  const plan = {
+    summary: "Skriver tabellen i arket med én værdi pr. celle.",
+    actions: [
+      {
+        action: "setValues",
+        address: "C1",
+        values: [
+          ["Sted", "Max °C"],
+          ["Rønne", 4],
+        ],
+        reason: "Tabellen fra chatten",
+      },
+    ],
+  };
+  tp.model.reply = () => ({ json: JSON.stringify(plan) });
+  await ask("Kan du formattere det så der bliver spredt rundt på flere rækker og kolonner?");
+  await expect(tp.page.getByText(plan.summary)).toBeVisible();
+  let request = tp.model.lastRequest!;
+  expect(request.messages[0].content).toContain("You are in agent mode");
+  expect(request.messages[0].content).toContain("A table in the chat material");
+  expect(request.messages.at(-1)!.content).toContain("| Rønne | 4° / 2°, 0 mm |");
+
+  // Knappen under et svar uden tabel (det beskriver kun layoutet) giver også agenten den seneste tabel.
+  tp.model.reply = () => ({ stream: [table] });
+  await ask("Lav tabellen igen");
+  tp.model.reply = () => ({ stream: ["MIAI's agent kan gøre det:\n- hver by i sin egen kolonne"] });
+  await ask("Hvordan kunne den se ud i stedet?");
+  await expect(tp.page.getByText("hver by i sin egen kolonne")).toBeVisible();
+  tp.model.reply = () => ({ json: JSON.stringify(plan) });
+  await tp.page.getByRole("button", { name: "Gør det med agenten" }).click();
+  await expect(tp.page.getByText(plan.summary)).toHaveCount(2);
+  request = tp.model.lastRequest!;
+  const last = request.messages.at(-1)!.content;
+  expect(last).toContain("<material>");
+  expect(last).toContain("| Rønne | 4° / 2°, 0 mm |");
+  expect(last).toContain("hver by i sin egen kolonne");
+});

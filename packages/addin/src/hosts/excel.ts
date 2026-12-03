@@ -1,5 +1,6 @@
 import {
   fitGrid,
+  markdownGrid,
   numberedRows,
   parseTsv,
   rangeBox,
@@ -203,6 +204,10 @@ export class ExcelAdapter implements HostAdapter {
 
   async applyText(text: string, format: TextFormat, mode: ApplyMode, dc: DocContext): Promise<ApplyOutcome> {
     if (!dc.address) throw new Error("Ingen markering.");
+    // En Markdown-tabel i et chatsvar hører hjemme i cellerne, én celle pr. Markdown-celle – ikke som
+    // ét langt stykke tekst i den markerede celle.
+    const grid = format === "markdown" && mode !== "comment" ? markdownGrid(text) : undefined;
+    if (grid) return this.writeGrid(grid, dc.address);
     const plain = format === "markdown" ? mdToPlain(text) : text;
     return this.withRange(dc.address, async (ctx, sel) => {
       if (mode === "comment") {
@@ -225,6 +230,34 @@ export class ExcelAdapter implements HostAdapter {
       target.values = single ? [[plain]] : fitGrid(parseTsv(plain), target.rowCount, target.columnCount);
       await ctx.sync();
       return { undo };
+    });
+  }
+
+  /**
+   * Skriver et gitter (en tabel fra chatten) fra markeringens øverste venstre celle. Markeringen er
+   * brugerens samtykke til at overskrive: celler med indhold uden for den røres ikke, så tabellen
+   * aldrig stille og roligt skriver hen over data ved siden af eller under.
+   */
+  private writeGrid(grid: (string | number)[][], address: string): Promise<ApplyOutcome> {
+    return this.withRange(address, async (ctx, sel) => {
+      const rows = Math.min(grid.length, MAX_ROWS);
+      const cols = Math.min(grid[0]?.length ?? 1, MAX_COLS);
+      sel.load("rowCount,columnCount");
+      const target = sel.getCell(0, 0).getResizedRange(rows - 1, cols - 1);
+      target.load("formulas,address");
+      await ctx.sync();
+      let outside = 0;
+      target.formulas.forEach((row, r) => row.forEach((f, c) => (r >= sel.rowCount || c >= sel.columnCount) && f !== "" && f !== null && outside++));
+      const where = splitAddress(target.address).range;
+      if (outside)
+        throw new Error(
+          `Tabellen skal bruge ${where} og ville overskrive ${outside === 1 ? "1 celle" : `${outside} celler`} med indhold uden for markeringen. Markér en tom celle – eller hele ${where}, hvis indholdet skal overskrives.`,
+        );
+      const undo = this.snapshotUndo(target.address, target.formulas);
+      target.values = fitGrid(grid, rows, cols);
+      await ctx.sync();
+      const cut = grid.length > rows || (grid[0]?.length ?? 0) > cols;
+      return { undo, warning: cut, message: `Tabellen er skrevet i ${where}${cut ? ` (afkortet til ${MAX_ROWS} rækker og ${MAX_COLS} kolonner)` : ""}.` };
     });
   }
 

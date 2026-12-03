@@ -7,6 +7,8 @@
  * Tekst uden for graferne og andre figurer (rutediagrammer osv.) står uændret.
  */
 
+import { hasMarkdownTable } from "./text.js";
+
 const FENCE = /```mermaid[^\n]*\n([\s\S]*?)(?:```|$)/g;
 
 /** Indholdet af en [a, b, "c d"]-liste, med anførselstegn fjernet. */
@@ -52,4 +54,22 @@ export function chartMaterial(answer: string): string {
     const data = chartData(code);
     return data ? `${data}\n` : whole;
   });
+}
+
+/** Har et chatsvar tal, agenten kan skrive i arket: en Markdown-tabel eller en graf af tal? */
+export const answerHasData = (answer: string): boolean =>
+  hasMarkdownTable(answer) || /```mermaid[^\n]*\n(?:\s*%%[^\n]*\n)*\s*(?:xychart(?:-beta)?|pie)\b/.test(answer);
+
+/**
+ * Materialet til agenten, når brugeren trykker på knappen under et chatsvar. `answers` er chattens
+ * svar til og med det, knappen står under. Har det svar selv ingen tabel eller graf – fx "Kan du
+ * formatere det?" efter en tabel – kommer det seneste svar med tal med først; ellers fik agenten
+ * kun en beskrivelse af layoutet og intet at skrive i arket. Det ældre svar står først, så tallene
+ * ikke er dem, der skæres af, når materialet afkortes.
+ */
+export function chatMaterial(answers: string[]): string {
+  const last = answers.at(-1) ?? "";
+  if (answerHasData(last)) return chartMaterial(last);
+  const earlier = answers.slice(0, -1).reverse().find(answerHasData);
+  return earlier ? `${chartMaterial(earlier)}\n\n${chartMaterial(last)}` : chartMaterial(last);
 }
