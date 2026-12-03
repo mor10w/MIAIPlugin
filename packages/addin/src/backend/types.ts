@@ -7,9 +7,11 @@ import type {
   ModelDetails,
   ProbeResult,
   ModelInfo,
+  ModelSpeed,
   Policy,
   Settings,
   SettingsView,
+  SystemInfo,
   TaskEvent,
   TaskRequest,
   TaskView,
@@ -55,6 +57,12 @@ export interface Backend {
   probe(endpoint: Endpoint): Promise<ProbeResult>;
   /** Kontekst og kapabiliteter for en model på en (evt. ikke gemt) endpoint (#73). */
   modelDetails(endpoint: Endpoint, model: string): Promise<ModelDetails>;
+  /** Modellernes målte hastighed (#100): tokens pr. sekund og tid til første tegn pr. adresse og model. */
+  speeds(): Promise<ModelSpeed[]>;
+  /** Sletter alle hastighedsmålinger. */
+  resetSpeeds(): Promise<void>;
+  /** Maskinens hukommelse og arkitektur (#100). Kun i bridge-tilstand: browseren kan ikke læse dem pålideligt. */
+  system?(): Promise<SystemInfo>;
   /** Seneste audit-logposter (kun metadata). */
   audit(): Promise<AuditEntry[]>;
   /** Kører en opgave; kalder onEvent for hver hændelse. Kaster kun ved transportfejl. */

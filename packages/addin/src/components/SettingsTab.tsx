@@ -32,6 +32,7 @@ import {
   type AuditEntry,
   type Endpoint,
   type KnownTool,
+  type ModelSpeed,
   type Policy,
   type ProbeResult,
   type ReasoningEffort,
@@ -62,7 +63,8 @@ import { ConnectionCheck } from "./ConnectionCheck";
 import { CellSection, cellFunctionsAvailable } from "./CellFunctions";
 import type { HostAdapter } from "../hosts";
 import { ModelContext } from "./ModelContext";
-import { TaskModels } from "./TaskModels";
+import { modelOptionLabel, TaskModels } from "./TaskModels";
+import { ModelSpeedInfo } from "./ModelSpeedInfo";
 import { KnowledgeSection } from "./KnowledgeSection";
 import { InstructionsSection } from "./InstructionsSection";
 
@@ -155,6 +157,8 @@ export function SettingsTab({
   const [saves, setSaves] = useState(0);
   const [hostsText, setHostsText] = useState("");
   const [models, setModels] = useState<string[]>([]);
+  // Modellernes målte hastighed (#100). Fanen indlæses forfra, hver gang den åbnes, så tallene er de nyeste.
+  const [speeds, setSpeeds] = useState<ModelSpeed[]>([]);
   const [msg, setMsg] = useState<{ intent: "success" | "error" | "info"; text: string }>();
   // Task pane er genindlæst, fordi politikkens hosts blev ændret (#28): sig det, så brugeren kan teste forbindelsen igen.
   useEffect(() => {
@@ -193,6 +197,8 @@ export function SettingsTab({
         setHostsText(v.policy.allowedHosts.join("\n"));
       })
       .catch((e) => setMsg({ intent: "error", text: (e as Error).message }));
+    // Målingerne er en hjælp til modelvalget; kan de ikke hentes, vises fanen uden dem.
+    api.speeds().then(setSpeeds, () => setSpeeds([]));
     api.models().then(
       (m) => setModels(m.map((x) => x.id)),
       () => {
@@ -486,14 +492,35 @@ export function SettingsTab({
               >
                 <Option value="">{t("firstAvailable")}</Option>
                 {models.map((m) => (
-                  <Option key={m} value={m}>
-                    {m}
+                  <Option key={m} value={m} text={m}>
+                    {modelOptionLabel(t, lang, speeds, activeEp?.baseUrl ?? "", m)}
                   </Option>
                 ))}
               </Dropdown>
             </Field>
             {activeEp && (settings.defaultModel || models[0]) && <ModelContext endpoint={activeEp} model={settings.defaultModel || models[0]} />}
-            <TaskModels groups={settings.groupModels} tasks={settings.taskModels} models={models} onChange={(next) => setSettings({ ...settings, ...next })} />
+            {activeEp && (settings.defaultModel || models[0]) && (
+              <ModelSpeedInfo
+                baseUrl={activeEp.baseUrl}
+                model={settings.defaultModel || models[0]}
+                speeds={speeds}
+                onReset={() =>
+                  void api.resetSpeeds().then(
+                    () => setSpeeds([]),
+                    (e) => setMsg({ intent: "error", text: (e as Error).message }),
+                  )
+                }
+              />
+            )}
+            <TaskModels
+              groups={settings.groupModels}
+              tasks={settings.taskModels}
+              models={models}
+              defaultModel={settings.defaultModel}
+              baseUrl={activeEp?.baseUrl ?? ""}
+              speeds={speeds}
+              onChange={(next) => setSettings({ ...settings, ...next })}
+            />
           </AccordionPanel>
         </AccordionItem>
 

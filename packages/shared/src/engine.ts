@@ -15,7 +15,8 @@ import {
 } from "./openai.js";
 import { clearNativeCache, contextFix, fetchNativeModelInfo, MIN_AGENT_CONTEXT, type ModelDetails, type ModelServer } from "./modelInfo.js";
 import { isUrlAllowed } from "./policy.js";
-import { chunkChars, estimateMessages, looksTruncated, outputBudget, splitIntoChunks } from "./context.js";
+import { CHARS_PER_TOKEN, chunkChars, estimateMessages, looksTruncated, outputBudget, splitIntoChunks } from "./context.js";
+import type { CallTiming } from "./speed.js";
 import { doc, instructionsBlock, system, textFormat, withInstructions, type TaskDefinition } from "./tasks.js";
 import { ThinkFilter } from "./think.js";
 import { chosenModel } from "./modelGroups.js";
@@ -103,17 +104,18 @@ const detailsCache = new Map<string, { details: ModelDetails; at: number }>();
  * indstilling, /v1/models (vLLM m.fl.), værktøjets eget API (Ollama, LM Studio). Kapabiliteterne
  * kommer kun fra værktøjets eget API. Ukendt kontekst (fx Ollama med en model, der ikke er indlæst
  * endnu) → undefined; så planlægges der uden loft. `fresh` springer cachen over, fx efter en
- * kørsel, der har indlæst modellen.
+ * kørsel, der har indlæst modellen. `withSize` henter også modellens størrelse (#100); det koster
+ * et ekstra kald til Ollama og bruges derfor kun fra Indstillinger.
  */
 export async function modelDetails(
   ep: Endpoint,
   model: string,
-  opts: { signal?: AbortSignal; client?: ClientOptions; fresh?: boolean } = {},
+  opts: { signal?: AbortSignal; client?: ClientOptions; fresh?: boolean; withSize?: boolean } = {},
 ): Promise<ModelDetails> {
   const key = `${ep.baseUrl}|${ep.apiKey}|${model}`;
   const hit = detailsCache.get(key);
   if (!opts.fresh && hit && Date.now() - hit.at < 30_000) return withEndpointContext(ep, hit.details);
-  const native = await fetchNativeModelInfo(ep, model, { signal: opts.signal, fresh: opts.fresh });
+  const native = await fetchNativeModelInfo(ep, model, { signal: opts.signal, fresh: opts.fresh, withSize: opts.withSize });
   let fromModels: number | undefined;
   if (!native?.contextTokens) {
     try {
@@ -174,6 +176,8 @@ export interface TaskSummary {
   durationMs: number;
   inputChars: number;
   usage?: { promptTokens?: number; completionTokens?: number };
+  /** Tid til første tegn og hvor hurtigt modellen skrev (#100). Mangler, hvis modellen intet skrev. */
+  timing?: CallTiming;
 }
 
 /** Kører en opgave og udsender TaskEvents. Kaster ved fejl (kalderen omsætter til en "error"-event). */
@@ -235,6 +239,20 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
   const maxTokensSetting = tuning.maxTokens ? Math.min(settings.maxTokens, tuning.maxTokens) : settings.maxTokens;
   const thinking = tuning.noThinking ? "off" : settings.thinking === "default" ? undefined : settings.thinking;
 
+  // Hastighed (#100): hvert modelkald måles, og kørslens kald lægges sammen.
+  let timing: CallTiming | undefined;
+  const addTiming = (t0: number, firstText: number | undefined, firstGen: number | undefined, lastGen: number, chars: number, tokens: number | undefined) => {
+    if (firstGen === undefined) return;
+    timing = {
+      // Tid til første tegn gælder kørslens første kald: det er dét, brugeren venter på.
+      firstMs: timing ? timing.firstMs : (firstText ?? firstGen) - t0,
+      genMs: (timing?.genMs ?? 0) + (lastGen - firstGen),
+      outputTokens: (timing?.outputTokens ?? 0) + (tokens ?? Math.ceil(chars / CHARS_PER_TOKEN)),
+      estimated: (timing?.estimated ?? false) || tokens === undefined,
+      ...(details.loaded !== undefined ? { loaded: details.loaded } : {}),
+    };
+  };
+
   const addUsage = (u: { promptTokens?: number; completionTokens?: number } | undefined) => {
     if (!u) return;
     usage = {
@@ -252,12 +270,18 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
     const filter = ep.stripThinking ? new ThinkFilter() : undefined;
     let full = "";
     let begun = false;
+    // Målepunkter (#100): første synlige tegn, og første og sidste stykke af alt, modellen skrev.
+    let firstText: number | undefined;
+    let firstGen: number | undefined;
+    let lastGen = 0;
+    let genChars = 0;
     const push = (raw: string) => {
       let t = filter ? filter.push(raw) : raw;
       if (!begun) {
         t = t.replace(/^\s+/, "");
         if (!t) return;
         begun = true;
+        firstText = Date.now();
       }
       if (!t) return;
       full += t;
@@ -273,10 +297,11 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
       );
     }
     const maxTokens = outputBudget(maxTokensSetting, promptEstimate, contextTokens);
-    let reqUsage: { promptTokens?: number } | undefined;
+    let reqUsage: { promptTokens?: number; completionTokens?: number } | undefined;
     let finishReason: string | null | undefined;
     // Værktøjskald bygges op over stream-chunks (arguments ankommer som fragmenter).
     const tcParts = new Map<number, { id: string; name: string; args: string }>();
+    const sentAt = Date.now();
     for await (const chunk of withVisionError(
       streamChat(
         ep,
@@ -298,6 +323,13 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
       hasImages(req.attachments) ? `${ep.name} (${model})` : undefined,
     )) {
       if (chunk.thinkingIgnored) warnings.add("thinking-ignored");
+      const written =
+        (chunk.text?.length ?? 0) + (chunk.reasoningChars ?? 0) + (chunk.toolCalls ?? []).reduce((n, d) => n + (d.function?.arguments?.length ?? 0), 0);
+      if (written > 0 || chunk.toolCalls?.length) {
+        lastGen = Date.now();
+        firstGen ??= lastGen;
+        genChars += written;
+      }
       if (chunk.text) push(chunk.text);
       addUsage(chunk.usage);
       if (chunk.usage) reqUsage = chunk.usage;
@@ -317,6 +349,7 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
       }
     }
     if (filter) push(filter.flush());
+    addTiming(sentAt, firstText, firstGen, lastGen, genChars, reqUsage?.completionTokens || undefined);
     // Modellen så mindre, end der blev sendt (fx Ollama over num_ctx) – eller svaret ramte loftet.
     if (looksTruncated(promptEstimate, reqUsage?.promptTokens)) warnings.add("input-truncated");
     if (finishReason === "length" && stopReason !== "repetition") warnings.add("output-truncated");
@@ -448,6 +481,7 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
     model,
     output,
     usage,
+    ...(timing ? { timing } : {}),
     durationMs: Date.now() - started,
     // Tegn sendt til modellen: den afsluttende kørsel + ved map-reduce også alle dele.
     inputChars: messages.reduce((n, m) => n + (m.content?.length ?? 0), 0) + (mapReduce ? req.context.text.length : 0),

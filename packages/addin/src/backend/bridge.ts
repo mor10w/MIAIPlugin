@@ -7,9 +7,11 @@ import type {
   ProbeResult,
   ModelDetails,
   ModelInfo,
+  ModelSpeed,
   Policy,
   Settings,
   SettingsView,
+  SystemInfo,
   TaskEvent,
   TaskRequest,
   TaskView,
@@ -28,6 +30,9 @@ const token = (() => {
   }
 })();
 const H: Record<string, string> = { "content-type": "application/json", "x-miai": "1", ...(token ? { "x-miai-token": token } : {}) };
+
+/** Til kald uden indhold: bridgen (Fastify) afviser en tom krop, når content-type er JSON. */
+const H_NO_BODY: Record<string, string> = Object.fromEntries(Object.entries(H).filter(([name]) => name !== "content-type"));
 
 /** Fejl fra bridgen med dens kode (fx "TOKEN"), så UI'et kan forklare præcist, hvad der skal gøres. */
 export class BridgeError extends Error {
@@ -78,6 +83,15 @@ export class BridgeBackend implements Backend {
   }
   modelDetails(endpoint: Endpoint, model: string) {
     return fetch("/api/model-details", { method: "POST", headers: H, body: JSON.stringify({ endpoint, model }) }).then((r) => json<ModelDetails>(r));
+  }
+  speeds() {
+    return fetch("/api/speeds", { headers: H }).then((r) => json<ModelSpeed[]>(r));
+  }
+  async resetSpeeds() {
+    await fetch("/api/speeds", { method: "DELETE", headers: H_NO_BODY }).then((r) => json(r));
+  }
+  system() {
+    return fetch("/api/system", { headers: H }).then((r) => json<SystemInfo>(r));
   }
   audit() {
     return fetch("/api/audit", { headers: H }).then((r) => json<AuditEntry[]>(r));

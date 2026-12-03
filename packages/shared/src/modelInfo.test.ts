@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearModelCache, executeTask, modelDetails } from "./engine.js";
-import { fetchNativeModelInfo, parseLmStudioModels, parseOllamaPs, parseOllamaShow, serverRoot } from "./modelInfo.js";
+import { fetchNativeModelInfo, ollamaLoaded, parseLmStudioModels, parseOllamaPs, parseOllamaShow, parseOllamaTags, serverRoot } from "./modelInfo.js";
 import { getTask } from "./tasks.js";
 import { Endpoint, Policy, Settings, TaskRequest, type TaskEvent } from "./types.js";
 
@@ -60,14 +60,35 @@ describe("aflæsning af værktøjernes svar", () => {
       contextTokens: 4_096,
       contextSource: "lmstudio-loaded",
       maxContextTokens: 32_768,
+      loaded: true,
       vision: false,
       tools: true,
     });
     // Ikke indlæst: kun maks. og kapabiliteter.
     const unloaded = parseLmStudioModels("google/gemma-3-12b", lmStudioModels);
-    expect(unloaded).toMatchObject({ maxContextTokens: 131_072, vision: true });
+    expect(unloaded).toMatchObject({ maxContextTokens: 131_072, vision: true, loaded: false });
     expect(unloaded?.contextTokens).toBeUndefined();
     expect(parseLmStudioModels("m", { data: [] })).toBeUndefined();
+  });
+
+  it("Ollama: /api/ps siger, om modellen er indlæst, og /api/tags hvor meget den fylder (#100)", () => {
+    const ps = { models: [{ name: "qwen3:latest", model: "qwen3:latest", size: 5_137_025_024, size_vram: 5_137_025_024 }] };
+    expect(ollamaLoaded("qwen3", ps)).toBe(true);
+    expect(ollamaLoaded("gemma3:4b", ps)).toBe(false);
+    expect(ollamaLoaded("qwen3", { models: [] })).toBe(false);
+    // Et svar, der ikke er Ollamas liste, siger ingenting.
+    expect(ollamaLoaded("qwen3", undefined)).toBeUndefined();
+    expect(ollamaLoaded("qwen3", { error: "x" })).toBeUndefined();
+    const tags = { models: [{ name: "deepseek-r1:latest", model: "deepseek-r1:latest", size: 4_683_075_271, details: { parameter_size: "7.6B" } }] };
+    expect(parseOllamaTags("deepseek-r1", tags)).toBe(4_683_075_271);
+    expect(parseOllamaTags("qwen3", tags)).toBeUndefined();
+    expect(parseOllamaTags("deepseek-r1", { models: [{ name: "deepseek-r1:latest", size: "stor" }] })).toBeUndefined();
+  });
+
+  it("LM Studio: modellens størrelse læses, når den står i svaret (#100)", () => {
+    const models = { models: [{ key: "qwen/qwen3-8b", size_bytes: 5_030_000_000, loaded_instances: [] }] };
+    expect(parseLmStudioModels("qwen/qwen3-8b", models)).toMatchObject({ sizeBytes: 5_030_000_000, loaded: false });
+    expect(parseLmStudioModels("qwen/qwen3-8b", lmStudioModels)?.sizeBytes).toBeUndefined();
   });
 
   it("rod-URL uden /v1", () => {
@@ -97,6 +118,8 @@ beforeAll(async () => {
       if (kind === "ollama" && req.url === "/api/show") return res.end(JSON.stringify(ollamaShow(parameters)));
       if (kind === "ollama" && req.url === "/api/ps")
         return res.end(JSON.stringify({ models: loaded ? [{ name: "qwen3:8b", model: "qwen3:8b", context_length: loaded }] : [] }));
+      if (kind === "ollama" && req.url === "/api/tags")
+        return res.end(JSON.stringify({ models: [{ name: "qwen3:8b", model: "qwen3:8b", size: 5_225_388_164 }] }));
       if (kind === "lmstudio" && req.url === "/api/v1/models") return res.end(JSON.stringify(lmStudioModels));
       if (req.url !== "/v1/chat/completions") return res.writeHead(404).end();
       if (loadOnChat) loaded = 4_096;
@@ -124,6 +147,18 @@ describe("modelDetails", () => {
     expect(await modelDetails(endpoint(), "qwen3:8b")).toMatchObject({ server: "ollama", contextTokens: 4_096, contextSource: "ollama-loaded", tools: true });
     loaded = undefined;
     expect(await modelDetails(endpoint(), "qwen3:8b", { fresh: true })).toMatchObject({ contextTokens: 8_192, contextSource: "ollama-modelfile" });
+  });
+
+  it("størrelsen hentes kun, når der bedes om den – en opgavekørsel koster ikke et ekstra kald (#100)", async () => {
+    const plain = await modelDetails(endpoint(), "qwen3:8b");
+    expect(plain.loaded).toBe(true);
+    expect(plain.sizeBytes).toBeUndefined();
+    expect(hits).not.toContain("GET /api/tags");
+    const sized = await modelDetails(endpoint(), "qwen3:8b", { fresh: true, withSize: true });
+    expect(sized).toMatchObject({ sizeBytes: 5_225_388_164, loaded: true });
+    expect(hits).toContain("GET /api/tags");
+    loaded = undefined;
+    expect((await modelDetails(endpoint(), "qwen3:8b", { fresh: true })).loaded).toBe(false);
   });
 
   it("Ollama uden num_ctx og ikke indlæst: ukendt kontekst, men værktøjet er genkendt", async () => {
