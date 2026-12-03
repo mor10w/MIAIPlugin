@@ -30,6 +30,8 @@ const CHAT_EDIT_RULES =
   "When the user asks you to change the document's formatting, layout or structure (e.g. format or style a table, delete or sort rows, number formats, column widths), " +
   "do not give click-by-click instructions: say in one sentence that MIAI's agent can do it directly in the document (the user gets a button for it below your answer), and at most list in 2–4 short bullets what it would change. " +
   "New or rewritten text is fine to write here – the user can insert it with the buttons below your answer. " +
+  // Opslag + "sæt det i arket" går til chatten, fordi agenten ikke kan søge: chatten skal finde tallene, ikke henvise videre.
+  "When the user asks you to find or look up information and put it into the document, find it yourself (with web_search when you have that tool) and give it in your answer – in Excel as a table – instead of only describing what the agent could do: the user puts it into the document with the buttons below your answer. " +
   // Tidligere planer står i historikken med handlinger og udfald; en model skrev dem af og meldte "done" uden at noget var ændret.
   "Lines like 'Proposed actions (JSON)' and 'Outcome' in earlier messages were made and carried out by MIAI's agent, not by you: never write such lines, and never say that you have changed, created, written or moved anything in the document.";
 

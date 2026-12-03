@@ -39,7 +39,7 @@ import { ApplyBar } from "./ApplyBar";
 import { EmptyState, TextSkeleton, useKitStyles } from "./kit";
 import { Markdown } from "./Markdown";
 import { SourceList } from "./SourceList";
-import { looksLikeEditRequest } from "../editIntent";
+import { looksLikeEditRequest, looksLikeLookup } from "../editIntent";
 import { useAgentOptions } from "../useAgentOptions";
 import { planWithReads } from "../agentRun";
 import { ACCEPT, AttachmentError, IMAGE_TYPES, toAttachment } from "../attach";
@@ -225,10 +225,13 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
   // Samtalen huskes pr. dokument (#26), når det er slået til, og dokumentet har en adresse.
   const docKey = useMemo(() => documentKey(documentUrl()), []);
   const [remember, setRemember] = useState(false);
+  /** Kan chatten søge på nettet? Kun med bridgen, når brugeren har slået det til, og politikken tillader det. */
+  const [canSearch, setCanSearch] = useState(false);
   const loaded = useRef(false);
   useEffect(() => {
     api.settings().then(
       (v) => {
+        setCanSearch(api.mode === "bridge" && v.settings.webSearch && v.policy.webSearch);
         const on = v.settings.chatHistory !== false;
         setRemember(on);
         if (on && !loaded.current) {
@@ -378,7 +381,10 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       const plan = final.result as AgentPlan | undefined;
       if (final.status === "done" && plan) setMessages((m) => [...m, { role: "assistant", content: plan.summary, model: final.model, plan, planCtx: ctx }]);
     };
-    if (canAct && act && (opts.plan || looksLikeEditRequest(prompt))) {
+    // Et ønske, der kræver et opslag på nettet ("slå kurserne op og sæt dem i arket"), går til chatten
+    // først: agenten kan ikke søge. Svaret har så tallene, og knapperne under det tager dem videre.
+    const lookup = canSearch && looksLikeLookup(prompt);
+    if (canAct && act && (opts.plan || (looksLikeEditRequest(prompt) && !lookup))) {
       // "Formatér det" lige efter et svar med en tabel: tabellen er det, der skal i arket, så den går
       // med som materiale – ikke kun som historik, som en lille model let overser.
       const prev = messages.at(-1);
