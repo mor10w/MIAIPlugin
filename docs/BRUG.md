@@ -424,6 +424,12 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
   - Svar fra en tidligere samtale om dokumentet har ingen links, fordi dokumentets indhold ikke gemmes med samtalen.
 - **Figurer i chatten**: Hvis svaret indeholder et diagram (` ```mermaid `) eller en selvstændig SVG (```svg), vises det som billede i task pane, og knappen **Indsæt som billede** indsætter det – i Word som inline-billede ved markeringen, i PowerPoint som billedfyldt rektangel på den valgte slide (PowerPointApi 1.8). Knappen finder også figurer, modellen har gærdat sløjt (fx SVG under ` ```xml `, en afbrudt blok eller rå `<svg>`-markup uden gærde). Typiske diagramfejl fra små modeller (etiketter med parenteser uden anførselstegn, `<b>`/`<i>` i etiketterne) rettes automatisk. Kan diagrammet stadig ikke tegnes, står fejlen under svaret, og **Bed modellen rette diagrammet** sender den til modellen.
 - **Grafer i Excel**: beder du i chatten om en graf af tal, får du et rigtigt Excel-diagram og ikke en tegning. Svaret giver tallene i en tabel (slået op på nettet, hvis de ikke står i arket, og web-søgning er slået til), og knappen **Gør det med agenten** under svaret laver en plan: tallene skrives i et tomt område i arket, og diagrammet oprettes ud fra dem. Intet ændres, før du har godkendt planen. Tegner modellen alligevel grafen som en figur, tilbyder panelet det samme, og agenten får figurens tal. Agenten kan ikke selv hente tal på nettet; mangler der nogen, så bed chatten finde dem først. Står alle handlinger i planen som grå, kan ingen af dem udføres: årsagen står under hver, og **Bed modellen lave en ny plan** sender årsagerne til modellen. Kontrollér tallene: en lokal model kan skrive forkert af fra en kilde.
+- **Tabeller i Excel**: beder du i chatten om en tabel, fx *"Lav en tabel med vejrudsigten for Rønne, Allinge og Nexø de næste fem dage"*, giver svaret en tabel med én værdi pr. celle. Hvert mål står i sin egen kolonne med enheden i overskriften (fx *Max °C* og *Nedbør mm*), og tal står som rene tal, så Excel kan regne på dem. Under svaret har du to veje til arket:
+  - **Skriv i celler** sætter tabellen ind fra den markerede celle, én Markdown-celle pr. Excel-celle. Tal bliver til tal, ikke tekst. Har svaret flere tabeller, kommer de under hinanden med en tom række imellem.
+  - **Gør det med agenten** laver en plan: tabellen skrives i et tomt område og formateres som en Excel-tabel med en tabeltypografi og passende kolonnebredde. Intet ændres, før du har godkendt planen.
+  - **Overskrivning:** Skriv i celler overskriver kun celler inden for din markering. Ville tabellen ramme celler med indhold uden for den, skrives intet, og du får at vide, hvilket område tabellen skal bruge. Markér så en tom celle, eller markér hele området, hvis indholdet skal overskrives. **Fortryd** gendanner cellerne.
+  - **Opfølgning:** beder du bagefter om at få tabellen ændret, fx *"spred det ud på flere rækker og kolonner"* eller *"formatér tabellen"*, laver agenten en plan med tabellen fra svaret før, også når du skriver *det* om den.
+  - Agenten kan ikke selv hente tal på nettet, så lad chatten lave tabellen først. Kontrollér tallene: en lokal model kan skrive forkert af fra en kilde eller tage et forkert sted med.
 - **Web-søgning**: Modellen kan selv søge online, når den mangler aktuelle oplysninger (indstillingen *Web-søgning*, fra som udgangspunkt). Undervejs vises "Søger på webbet: …", og svaret citerer sine kilder. Søgeresultater er utroværdig input og behandles som data – kritiske fakta bør verificeres.
 
 ### Agent (Word, Excel og PowerPoint)
@@ -566,7 +572,7 @@ Filer kan kun udtrykke tekstoutput (fritekst/Markdown/TSV) – opgaver som gramm
 | Indsæt efter markeringen | ✅ | | ✅ |
 | Indsæt diagram | ✅ (billede) | | ✅ (figurer) |
 | Som kommentar | ✅ (WordApi 1.4) | ✅ (ExcelApi 1.10) | |
-| Skriv i celler | | ✅ (oversættelse af et markeret område – vises som tabel inden indsættelse) | |
+| Skriv i celler | | ✅ (oversættelse af et markeret område – vises som tabel inden indsættelse; en tabel i et chatsvar) | |
 | Indsæt formel (+ Fortryd) | | ✅ (formelgenerering) | |
 | Opret slides | | | ✅ (PowerPointApi 1.4) |
 | Indsæt som billede (diagram/figur fra chatten) | ✅ | | ✅ (PowerPointApi 1.8) |
