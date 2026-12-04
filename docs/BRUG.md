@@ -209,6 +209,12 @@ Fanen **Indstillinger** (indstillinger gemmes per maskine; i bridge-tilstand af 
    - **Agent:** planer, der ændrer dokumentet, også når chatten laver dem.
    - **Chat:** spørgsmål og svar om dokumentet.
    - **Undtagelser for enkelte opgaver** (foldet sammen): hvis én opgave skal bruge en anden model end sin type. Findes en valgt model ikke på den aktive endpoint (fx efter skift af værktøj), vises en advarsel.
+   - **Modellens hastighed:** MIAI måler, hvor hurtigt modellen skriver, hver gang du kører en opgave, og viser et gennemsnit under standardmodellen, fx "ca. 38 tokens/s · første ord efter 0,6 s". Under hver opgavetype står en vurdering af den model, typen bruger, fx "hurtig nok til Ret og omskriv" eller "langsom til Agent", og i rullemenuerne står hastigheden ud for de modeller, der er målt. Brug det til at vælge en mindre model til de typer, hvor den nuværende er langsom.
+     - Tallene er omtrentlige: de afhænger af tekstens længde og af, hvad maskinen ellers laver. Meget korte svar tæller ikke med, og tiden til første ord tæller kun, når modellen allerede var indlæst.
+     - Sender modelserveren ikke tokenforbruget, anslår MIAI det ud fra antal tegn, og tallet er mærket "estimat".
+     - Regnearksfunktionen `=MIAI.ASK()` og forbindelsestjekket tæller ikke med i gennemsnittet.
+     - Målingerne bliver på maskinen (i MIAI's konfigurationsmappe eller i add-in'ets lager i direkte tilstand) og indeholder kun adresse, modelnavn og tal. **Nulstil målinger** sletter dem.
+   - **Maskinens hukommelse** (kun med MIAI App eller bridge, og kun når modelserveren kører på samme maskine): under **Modellens kontekst** står, hvor meget modellen fylder, og hvor meget hukommelse maskinen har. Fylder modellen mere, end der er plads til, advarer MIAI og foreslår en størrelse, der kan være der. MIAI kender ikke grafikkortets hukommelse; har maskinen et separat grafikkort, er det dets hukommelse, der afgør hastigheden. Modellens størrelse læses fra Ollama og LM Studio; andre værktøjer oplyser den ikke.
 5. **Temperatur** (0–2) og **Maks. tokens i svar**. Samme sted:
    - **Tænkning** – modeller som Qwen3, DeepSeek-R1 og gpt-oss kan tænke, før de svarer. **Fra** giver markant hurtigere svar, **Til** grundigere. **Serverens standard** sender intet, så modellen gør, som den plejer.
    - **Indsats** – hvor meget modellen tænker (lav, middel, høj). Ikke alle modeller kan styres; de øvrige ignorerer valget. Kan ikke vælges, når tænkningen er slået fra.

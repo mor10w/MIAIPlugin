@@ -23,3 +23,4 @@ export * from "./attachments.js";
 export * from "./script.js";
 export * from "./design.js";
 export * from "./knowledge.js";
+export * from "./speed.js";

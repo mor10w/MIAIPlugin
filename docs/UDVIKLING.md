@@ -223,6 +223,7 @@ Outlook sideloades fra fil: Hent tilføjelsesprogrammer → Mine tilføjelsespro
 | Brugerindstillinger | Windows `%APPDATA%\MIAI\config.json` · Mac `~/Library/Application Support/MIAI/config.json` · Linux `~/.config/miai/config.json` |
 | Maskinpolitik (organisation) | Windows `%ProgramData%\MIAI\policy.json` · Mac `/Library/Application Support/MIAI/policy.json` · Linux `/etc/miai/policy.json` |
 | Audit-log (hvis slået til) | `audit.log` ved siden af `config.json` |
+| Modellernes målte hastighed (#100) | `speed.json` ved siden af `config.json` (kun adresse, modelnavn og tal) |
 | Vidensindeks (F15) | `knowledge.db` ved siden af `config.json` (SQLite via `node:sqlite`) |
 | API-nøgler | OS'ets nøglering, tjeneste `MIAI` (konto `endpoint:<id>`). `MIAI_KEYRING=off` gemmer dem i `config.json` i stedet; unit-testene sætter den, så udviklerens nøglering ikke røres. |
 
@@ -251,6 +252,15 @@ Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabelon
 - [ ] Fejlsøg forbindelsen med en kold model (genstart Ollama først): efter ca. 5 sekunder står der, at modellen er ved at blive indlæst, og **Stop** afbryder kaldet
 - [ ] **Kopiér resultat** i WebView2 og WKWebView: kommer teksten på udklipsholderen, eller vises den i feltet til manuel kopiering? Teksten må ikke indeholde token eller API-nøgle
 - [ ] Excel med to MIAI-installationer (#85): siger trinnet "Excel-funktioner" OK, selv om `=MIAI.ASK()` i arket kalder den anden installation? (Det kan ikke ses indefra; notér, hvad der sker)
+
+**Modellens hastighed og maskinens hukommelse (#100)**
+- [ ] Kør en opgave mod Ollama og mod LM Studio: Indstillinger → Modeller viser tokens/s. Sammenlign med værktøjets eget tal (`ollama run --verbose`, LM Studios statistik under svaret)
+- [ ] Første kald efter at modellen er indlæst (kold start): tiden til første ord må ikke komme med i gennemsnittet; andet kald skal
+- [ ] En model, der tænker (fx qwen3 med tænkning slået til): er tokens/s rimelig, og er "første ord" tiden til det første synlige ord?
+- [ ] Et værktøj uden `usage` i strømmen: tallet er mærket "estimat"
+- [ ] MIAI App på en maskine, hvor modellen er større end hukommelsen (eller tæt på): advarslen og forslaget passer. På en Mac med Apple Silicon står der intet om grafikkort; på Windows med grafikkort står det
+- [ ] LM Studio: vises modellens størrelse (feltet `size_bytes` i `/api/v1/models` er ikke bekræftet mod dokumentationen)?
+- [ ] Direkte tilstand: ingen linje om maskinens hukommelse. **Nulstil målinger** virker i begge tilstande, og `speed.json` er væk bagefter i bridge-tilstand
 
 **Office på nettet: lokal netværksadgang (#74)**
 

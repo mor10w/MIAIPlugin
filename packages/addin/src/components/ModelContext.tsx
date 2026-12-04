@@ -1,9 +1,20 @@
 import { Button, Caption1, MessageBar, MessageBarBody, Spinner, Text, makeStyles, tokens } from "@fluentui/react-components";
 import { ArrowClockwise16Regular } from "@fluentui/react-icons";
-import { MIN_AGENT_CONTEXT, OLLAMA_SMALL_DEFAULT, type ContextSource, type Endpoint, type ModelDetails } from "@miai/shared";
+import {
+  fittingModelBytes,
+  isLoopbackUrl,
+  memoryFit,
+  MIN_AGENT_CONTEXT,
+  OLLAMA_SMALL_DEFAULT,
+  type ContextSource,
+  type Endpoint,
+  type ModelDetails,
+  type SystemInfo,
+} from "@miai/shared";
 import { useCallback, useEffect, useState } from "react";
 import { useBackend } from "../backend";
 import { useI18n, type T } from "../i18n";
+import { formatGb } from "../speedText";
 import { contextFixText } from "./TaskNotices";
 
 const useStyles = makeStyles({
@@ -33,6 +44,9 @@ function sourceLabel(t: T, src: ContextSource | undefined): string | undefined {
  * Modellens kontekst og kapabiliteter under Indstillinger → Modeller (#73): hvor stor konteksten
  * er, hvor tallet kommer fra, og en advarsel med en konkret rettelse, når den er for lille til
  * agent og chat. Endpointen kan være ændret uden at være gemt; derfor sendes den med.
+ *
+ * Her står også modellens størrelse og – i bridge-tilstand, når modelserveren kører på samme
+ * maskine – maskinens hukommelse, med en advarsel, når modellen ikke kan være der (#100).
  */
 export function ModelContext({ endpoint, model }: { endpoint: Endpoint; model: string }) {
   const { t, lang } = useI18n();
@@ -40,6 +54,11 @@ export function ModelContext({ endpoint, model }: { endpoint: Endpoint; model: s
   const api = useBackend();
   const nf = new Intl.NumberFormat(lang === "da" ? "da-DK" : "en-GB");
   const [details, setDetails] = useState<ModelDetails | null>();
+  const [system, setSystem] = useState<SystemInfo>();
+  // Kun bridgen kender maskinen; i direkte tilstand vises ingen råd om hukommelse.
+  useEffect(() => {
+    api.system?.().then(setSystem, () => setSystem(undefined));
+  }, [api]);
   const key = `${endpoint.baseUrl}|${endpoint.contextTokens ?? ""}|${model}`;
 
   const load = useCallback(() => {
@@ -56,6 +75,12 @@ export function ModelContext({ endpoint, model }: { endpoint: Endpoint; model: s
     : [];
   const low = !!details?.contextTokens && details.contextTokens < MIN_AGENT_CONTEXT;
   const ollamaUnknown = !!details && !details.contextTokens && details.server === "ollama";
+  // Maskinens hukommelse siger kun noget om modellen, når modelserveren kører på samme maskine som bridgen.
+  const machine = system && isLoopbackUrl(endpoint.baseUrl) ? system : undefined;
+  const size = details?.sizeBytes;
+  const fit = machine && size ? memoryFit(size, machine.totalMemBytes) : "ok";
+  // Apple Silicon deler hukommelsen mellem CPU og grafik; andre maskiner kan have et grafikkort med sin egen.
+  const sharedMemory = machine?.platform === "darwin" && machine.arch === "arm64";
 
   return (
     <div className={s.root} data-testid="model-context">
@@ -82,6 +107,28 @@ export function ModelContext({ endpoint, model }: { endpoint: Endpoint; model: s
           )}
           {caps.length > 0 && <Caption1>{t("ctxCaps", { list: caps.join(", ") })}</Caption1>}
           {details.vision === false && <Caption1>{t("capNoVision")}</Caption1>}
+          {(size || machine) && (
+            <Caption1 data-testid="model-memory">
+              {[
+                size && t("sysModelSize", { size: formatGb(lang, size) }),
+                machine && t("sysMachine", { ram: formatGb(lang, machine.totalMemBytes), arch: machine.arch }),
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </Caption1>
+          )}
+          {machine && size && fit !== "ok" && (
+            <MessageBar intent="warning" data-testid="model-memory-warning">
+              <MessageBarBody>
+                {t(fit === "too-big" ? "sysTooBig" : "sysTight", {
+                  size: formatGb(lang, size),
+                  ram: formatGb(lang, machine.totalMemBytes),
+                  fit: formatGb(lang, fittingModelBytes(machine.totalMemBytes)),
+                })}
+                {sharedMemory ? "" : ` ${t("sysGpuNote")}`}
+              </MessageBarBody>
+            </MessageBar>
+          )}
           {(low || ollamaUnknown) && (
             <MessageBar intent="warning">
               <MessageBarBody>

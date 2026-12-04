@@ -29,6 +29,7 @@ import { invalidateUserTasks, loadUserTasks, mergedCatalog, userTasksDir } from 
 import { tokenMatches } from "./identity.js";
 import { buildXlsx, exportPath } from "./export.js";
 import { runTask } from "./runner.js";
+import { readSpeeds, resetSpeeds, systemInfo } from "./speed.js";
 import { folderAllowed, KnowledgeIndex } from "./knowledge/index.js";
 import { extractText, isSupported } from "./knowledge/extract.js";
 import { openFile } from "./knowledge/open.js";
@@ -198,8 +199,18 @@ export async function buildServer({
     const ep = body.data.endpoint;
     if (ep.apiKey === KEY_MASK) ep.apiKey = store.getSettings().endpoints.find((e) => e.id === ep.id)?.apiKey ?? "";
     if (!isUrlAllowed(ep.baseUrl, store.getPolicy())) return reply.code(403).send({ error: "Endpoint ikke tilladt af politikken" });
-    return modelDetails(ep, body.data.model, { signal: AbortSignal.timeout(6_000), fresh: true });
+    return modelDetails(ep, body.data.model, { signal: AbortSignal.timeout(6_000), fresh: true, withSize: true });
   });
+
+  // --- Hastighed og maskine (#100) -------------------------------------------
+  // Målingerne ligger i speed.json i konfigurationsmappen og sendes kun til task pane.
+  app.get("/api/speeds", async () => readSpeeds(store.dir));
+  app.delete("/api/speeds", async () => {
+    resetSpeeds(store.dir);
+    return { ok: true };
+  });
+  /** Maskinens hukommelse og arkitektur, så task pane kan sige, om en model kan være der. */
+  app.get("/api/system", async () => systemInfo());
 
   app.get("/api/settings", async (): Promise<SettingsView> => {
     const settings = structuredClone(store.getSettings());

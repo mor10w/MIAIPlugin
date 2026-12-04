@@ -46,6 +46,7 @@ Ren TypeScript uden Node-afhængigheder, så den kører i Office-webviewet og i 
 
   Tekst fra en værktøjsrunde trækkes tilbage med en `retract`-event.
 - **`modelInfo.ts`** (#73): modellens kontekst og kapabiliteter fra værktøjets eget API, fordi OpenAI's `/v1/models` hverken oplyser Ollamas kontekst eller LM Studios indlæste kontekst. Ollama: `POST /api/show` (Modelfile-parametre, trænet kontekst, `capabilities`) og `GET /api/ps` (konteksten, en indlæst model kører med). LM Studio: `GET /api/v1/models` (`max_context_length`, den indlæste instans' `context_length`, `vision`, `trained_for_tool_use`). Kaldene går til endpointens egen host og port. En server, der ikke svarer som nogen af dem, spørges ikke igen i 10 minutter. `engine.ts` samler det i `modelDetails()` (30 s cache) og melder `small-context` i `done.warnings`, når agent eller chat kører med under 16.384 tokens.
+- **`speed.ts`** (#100): modellens hastighed. Motoren måler hvert modelkald (`TaskSummary.timing`): tid til første synlige tegn, og tokens delt med tiden fra første til sidste stykke af svaret, inkl. tænkning og værktøjskald. Antallet af tokens kommer fra `usage`; uden den anslås det ud fra antal tegn og mærkes som estimat. `addSpeedSample` holder et glidende gennemsnit pr. adresse og model: svar under 16 tokens eller 200 ms tæller ikke, en målt hastighed erstatter en anslået, og tid til første tegn tæller kun, når modellen var indlæst (`ModelDetails.loaded` fra Ollama og LM Studio; ellers et kald til samme model inden for 5 minutter). Bridgen gemmer listen i `speed.json`, den direkte backend i `localStorage` (`miai.speed.v1`); intet af det står i audit-loggen. `speedVerdict` vurderer hastigheden pr. opgavetype (`SPEED_LIMITS`, et skøn), `memoryFit` sammenligner modellens størrelse (`ModelDetails.sizeBytes`: Ollamas `/api/tags`, LM Studios `size_bytes`; hentes kun fra Indstillinger) med maskinens hukommelse, og `RECOMMENDED_MODELS` er tabellen til eval-kørslernes anbefalinger (tom, indtil #2 er kørt).
 - **`openai.ts`**: minimal klient. Bruger `fetch` + `ReadableStream.getReader()` og har fallback for `AbortSignal.any`. GET-kald sendes uden ekstra headers, så browseren undgår CORS-preflight. Tåler servere, der ignorerer `stream: true`.
 - **`policy.ts`**: `allowedHosts` med `*.domæne`-wildcards.
 
@@ -89,6 +90,8 @@ Node.js-service (Fastify) på `https://127.0.0.1:44321`. Serverer add-in'ets fil
 | `GET  /api/user-tasks` | Bruger- og maskin-opgaver med oprindelse |
 | `PUT/DELETE /api/user-tasks/{id}` | Opret/ændre/slet bruger-opgave (maskin-opgaver afvises med 409) |
 | `GET  /api/audit` | Seneste audit-logposter (metadata) |
+| `GET/DELETE /api/speeds` | Modellernes målte hastighed pr. adresse og model (#100); DELETE nulstiller |
+| `GET  /api/system` | Maskinens hukommelse, arkitektur, styresystem og antal kerner (#100) |
 | `GET/PUT /api/settings` | Indstillinger og politik (API-nøgler maskeres) |
 
 Bridgen bidrager med det, en browser ikke kan:
@@ -96,6 +99,7 @@ Bridgen bidrager med det, en browser ikke kan:
 - **brugerdefinerede opgaver** som filer: brugers mappe (`settings.customTasksDir`, standard `<config>/tasks`) og organisationsmappe (`MIAI_TASKS_DIR`), hvor maskin-opgaver vinder ved id-kollision og er read-only (ADR-0011)
 - **vidensindeks** (F15, ADR-0013): `knowledge/` udtrækker tekst (docx/pdf/xlsx/pptx/md), indekserer brugerens mapper med embeddings i `knowledge.db` (node:sqlite), holder indekset opdateret (fs.watch) og søger med brute force. `GET /api/knowledge`, `POST /api/knowledge/reindex`, `GET /api/knowledge/chunks/:id`, `POST /api/knowledge/open`. Mapper tjekkes mod `policy.knowledgeFolders`.
 - **audit-log** med metadata (aldrig indhold): JSONL i `audit.log` med rotation ved 1 MB (`audit.log.old`)
+- **maskinens hukommelse** (`node:os`, #100), så task pane kan sige, om en model kan være der. Browseren kan ikke læse den pålideligt, så i direkte tilstand gives ingen råd om hukommelse.
 - UI uden internet
 - filsystemadgang til senere RAG (fase 4)
 
