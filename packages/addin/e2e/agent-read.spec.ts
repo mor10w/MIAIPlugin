@@ -282,7 +282,7 @@ test("kontrollen kan slås fra i Indstillinger, og så sendes intet ekstra kald"
   await expect(toggle).toBeChecked();
   await toggle.click();
   await tp.page.getByRole("button", { name: "Gem", exact: true }).click();
-  await expect(tp.page.getByText("Gemt")).toBeVisible();
+  await expect(tp.page.getByText("Gemt.")).toBeVisible();
 
   await tp.page.getByRole("tab", { name: "Handlinger" }).click();
   tp.model.reply = () => plan("Retter.", [{ action: "replace", find: "kunder", replace: "klienter", all: true, reason: "" }]);
