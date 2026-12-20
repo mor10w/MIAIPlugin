@@ -248,7 +248,11 @@ describe("instruktioner i motoren", () => {
         bodies = [];
         const all = await systems(
           task,
-          { context: { host: "excel", text: "Tekst", table: "A\t1", formula: "=SUM(A1:A2)", address: "A1" }, params: { prompt: "Gør noget" } },
+          // Udfyld efter eksempel (#103) afviser en portion uden rækker, så den får en række at arbejde på.
+          {
+            context: { host: "excel", text: "Tekst", table: task.id === "fill-range" ? "row\tA\n2\t1" : "A\t1", formula: "=SUM(A1:A2)", address: "A1" },
+            params: { prompt: "Gør noget" },
+          },
           { ...both, settings: { uiLanguage } },
         );
         for (const sys of all) expectBoth(sys);

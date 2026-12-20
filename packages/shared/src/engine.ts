@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { hasImages, withAttachments } from "./attachments.js";
 import { isDegenerating } from "./degenerate.js";
+import { FILL_RANGE_TASK, fillProblem } from "./fill.js";
 import { extractJson } from "./json.js";
 import {
   listModelEntries,
@@ -219,6 +220,12 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
   // ved afsnitsgrænser; hver del opsummeres, og den afsluttende kørsel arbejder på del-resuméerne.
   const mapReduce = task.chunking === "map-reduce" && req.context.text.length > chunkChars(contextTokens);
 
+  // Udfyld efter eksempel (#103): uden struktureret output ville svaret være et gæt, og politikkens
+  // loft over antal rækker håndhæves her, så det gælder både direkte og via bridgen.
+  if (task.id === FILL_RANGE_TASK) {
+    const problem = fillProblem(req, policy, ep.structuredOutput);
+    if (problem) throw new InputError(problem);
+  }
   const temperature = task.temperature ?? settings.temperature;
   const started = Date.now();
   let usage: TaskSummary["usage"];
