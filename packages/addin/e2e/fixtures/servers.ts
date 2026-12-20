@@ -33,7 +33,11 @@ export interface ChatRequestBody {
   [key: string]: unknown;
 }
 
-/** Værktøjets eget API ud over /v1 (#73): Ollamas /api/show, /api/ps og /api/tags, LM Studios /api/v1/models. */
+/**
+ * Værktøjets eget API ud over /v1 (#73): Ollamas /api/show, /api/ps og /api/tags, LM Studios /api/v1/models.
+ * Med Ollama svarer mocken også på /api/generate uden prompt (indlæs model, #102). Uden `ps` viser
+ * /api/ps de modeller, der er indlæst på den måde.
+ */
 export interface MockNative {
   ollama?: { show: unknown; ps?: unknown; tags?: unknown };
   lmstudio?: unknown;
@@ -44,6 +48,8 @@ export class MockModel {
   readonly requests: ChatRequestBody[] = [];
   /** Tekster sendt til /v1/embeddings (F15). */
   readonly embeddingInputs: string[] = [];
+  /** Modeller, der er bedt indlæst med Ollamas /api/generate uden prompt (#102), i rækkefølge. */
+  readonly loads: string[] = [];
   /** Bestemmer svaret ud fra forespørgslen. Standard: et kort streamet svar. */
   reply: (body: ChatRequestBody) => ModelReply = () => ({ stream: ["ok"] });
   private server?: Server;
@@ -77,11 +83,20 @@ export class MockModel {
       }
       if (req.method === "OPTIONS") return res.end();
       const native = this.opts.native;
+      if (native?.ollama && req.url === "/api/generate" && req.method === "POST") {
+        const body = JSON.parse(await readBody(req)) as { model?: string; prompt?: string };
+        res.setHeader("content-type", "application/json");
+        // Kun indlæsning (ingen prompt) understøttes: MIAI genererer aldrig gennem Ollamas eget API.
+        if (!body.model || body.prompt) return res.writeHead(400).end(JSON.stringify({ error: "kun indlæsning" }));
+        this.loads.push(body.model);
+        return res.end(JSON.stringify({ model: body.model, response: "", done: true }));
+      }
+      const loadedNow = { models: [...new Set(this.loads)].map((m) => ({ name: m, model: m })) };
       const nativeReply =
         native?.ollama && req.url === "/api/show" && req.method === "POST"
           ? native.ollama.show
           : native?.ollama && req.url === "/api/ps"
-            ? (native.ollama.ps ?? { models: [] })
+            ? (native.ollama.ps ?? loadedNow)
             : native?.ollama && req.url === "/api/tags"
               ? (native.ollama.tags ?? { models: [] })
               : native?.lmstudio && req.url === "/api/v1/models"
