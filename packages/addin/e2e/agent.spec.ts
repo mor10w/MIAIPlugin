@@ -724,9 +724,13 @@ test("Excel-chat: 'formattér det' efter en tabel – agenten får tabellen som 
   expect(request.messages.at(-1)!.content).toContain("| Rønne | 4° / 2°, 0 mm |");
 
   // Knappen under et svar uden tabel (det beskriver kun layoutet) giver også agenten den seneste tabel.
-  tp.model.reply = () => ({ stream: [table] });
+  // Svaret vælges ud fra spørgsmålet og ikke ud fra, hvornår testen skifter det: under belastning kan
+  // forespørgslen efter "Lav tabellen igen" først nå frem, når testen er gået videre til næste spørgsmål.
+  const layout = "MIAI's agent kan gøre det:\n- hver by i sin egen kolonne";
+  tp.model.reply = (body) => ({ stream: [String(body.messages.at(-1)!.content).includes("Hvordan kunne den se ud") ? layout : table] });
+  const before = tp.model.requests.length;
   await ask("Lav tabellen igen");
-  tp.model.reply = () => ({ stream: ["MIAI's agent kan gøre det:\n- hver by i sin egen kolonne"] });
+  await expect.poll(() => tp.model.requests.length).toBe(before + 1);
   await ask("Hvordan kunne den se ud i stedet?");
   await expect(tp.page.getByText("hver by i sin egen kolonne")).toBeVisible();
   tp.model.reply = () => ({ json: JSON.stringify(plan) });
