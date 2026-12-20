@@ -18,6 +18,7 @@ import {
   toTaskView,
   UserTaskFile,
   validateInput,
+  warmModel,
   type HealthInfo,
   type ModelInfo,
   type SettingsView,
@@ -260,6 +261,34 @@ export async function buildServer({
   });
   /** Maskinens hukommelse og arkitektur, så task pane kan sige, om en model kan være der. */
   app.get("/api/system", async () => systemInfo());
+
+  /**
+   * Forvarmning (#102): indlæser standardmodellen på den aktive endpoint, hvis indstillingerne og
+   * politikken tillader det. Der sendes intet indhold, og kaldet fejler aldrig – svaret siger, hvad
+   * der skete. En indlæsning er et udgående kald og står derfor i audit-loggen.
+   */
+  app.post("/api/warm", async () => {
+    const s = store.getSettings();
+    const r = await warmModel(s, store.getPolicy());
+    if (s.auditLog && (r.status === "loaded" || r.status === "failed")) {
+      const ep = store.activeEndpoint();
+      let host = ep.baseUrl;
+      try {
+        host = new URL(ep.baseUrl).host;
+      } catch {
+        // Ugyldig URL: bruges kun i audit-posten.
+      }
+      await appendAudit(auditFile(store.dir), {
+        ts: new Date().toISOString(),
+        kind: "warm",
+        host,
+        model: r.model,
+        status: r.status === "loaded" ? "ok" : "error",
+        ...(r.status === "loaded" ? { durationMs: r.ms } : {}),
+      });
+    }
+    return r;
+  });
 
   app.get("/api/settings", async (): Promise<SettingsView> => {
     const settings = structuredClone(store.getSettings());

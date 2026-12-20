@@ -85,7 +85,9 @@ describe("hastighedsmålingen i bridgen", () => {
     const stored = readFileSync(speedFile(dir), "utf8");
     expect(stored).not.toContain("FORTROLIGT");
     expect(stored).not.toContain("forenkles");
-    expect(Object.keys(JSON.parse(stored)[0]).sort()).toEqual(["baseUrl", "lastAt", "firstSamples", "model", "speedSamples", "tokensPerSec"].sort());
+    expect(Object.keys(JSON.parse(stored)[0]).sort()).toEqual(["baseUrl", "lastAt", "firstSamples", "model", "speedSamples", "tasks", "tokensPerSec"].sort());
+    // Grundlaget for tidsestimatet (#102): opgavens id og tal – hverken input eller svar.
+    expect(s.tasks).toEqual({ simplify: { tokens: 40, n: 1 } });
   });
 
   it("uden usage fra serveren er tallet et estimat", async () => {
@@ -128,6 +130,16 @@ describe("hastighedsmålingen i bridgen", () => {
     expect(existsSync(speedFile(dir))).toBe(false);
   });
 
+  it("tidsestimatet bygger på de gemte målinger og sendes før svaret (#102)", async () => {
+    // Uden målinger: intet skøn.
+    expect((await runTask("simplify")).body).not.toContain('"type":"eta"');
+    // 2 tokens/s og 700 tegn (200 tokens): ca. 100 sekunder.
+    writeFileSync(speedFile(dir), JSON.stringify([{ baseUrl: mockUrl, model: "mock-model", tokensPerSec: 2, speedSamples: 3, firstSamples: 0, lastAt: 1 }]));
+    const body = (await runTask("simplify", { context: { host: "word", text: "x".repeat(700) } })).body;
+    expect(body).toContain('data: {"type":"eta","seconds":100}');
+    expect(body.indexOf('"type":"eta"')).toBeLessThan(body.indexOf('"type":"delta"'));
+  });
+
   it("en ødelagt fil læses som tom og overskrives ved næste måling", () => {
     writeFileSync(speedFile(dir), "{ ikke json");
     expect(readSpeeds(dir)).toEqual([]);
@@ -146,5 +158,44 @@ describe("maskinen", () => {
     const sys = (await app.inject({ url: "/api/system", headers: H })).json() as SystemInfo;
     expect(sys).toEqual({ totalMemBytes: totalmem(), arch: process.arch, platform: process.platform, cpus: expect.any(Number) });
     expect(sys.cpus).toBeGreaterThan(0);
+  });
+});
+
+describe("forvarmning via bridgen (#102)", () => {
+  const warm = async () => (await app.inject({ method: "POST", url: "/api/warm", headers: H })).json() as { status: string; reason?: string; model?: string };
+  const audit = async () => (await app.inject({ url: "/api/audit", headers: H })).json() as Record<string, unknown>[];
+
+  it("indlæser standardmodellen på en adresse på maskinen selv, og kaldet står i audit-loggen uden indhold", async () => {
+    expect(await warm()).toMatchObject({ status: "loaded", model: "mock-model" });
+    const [entry, ...rest] = await audit();
+    expect(rest).toEqual([]);
+    expect(entry).toMatchObject({ kind: "warm", model: "mock-model", status: "ok" });
+    expect(Object.keys(entry).sort()).toEqual(["durationMs", "host", "kind", "model", "status", "ts"]);
+    // Forvarmningen er ikke en opgave: den tæller ikke med i hastighedsmålingerne.
+    expect(await speeds()).toEqual([]);
+  });
+
+  it("slået fra i indstillingerne: modelserveren kontaktes ikke, og intet logges", async () => {
+    const store = new ConfigStore(dir, join(dir, "no-policy.json"));
+    store.update(Settings.parse({ endpoints: [{ id: "mock", name: "Mock", baseUrl: mockUrl }], activeEndpoint: "mock", auditLog: true, preload: "off" }));
+    await app.close();
+    app = await buildServer({ store, port: PORT });
+    expect(await warm()).toEqual({ status: "skipped", reason: "off" });
+    expect(await audit()).toEqual([]);
+  });
+
+  it("forbudt af organisationens politik", async () => {
+    const policyFile = join(dir, "policy.json");
+    writeFileSync(policyFile, JSON.stringify({ preload: false }));
+    const store = new ConfigStore(dir, policyFile);
+    store.update(Settings.parse({ endpoints: [{ id: "mock", name: "Mock", baseUrl: mockUrl }], activeEndpoint: "mock", preload: "all" }));
+    await app.close();
+    app = await buildServer({ store, port: PORT });
+    expect(await warm()).toEqual({ status: "skipped", reason: "policy" });
+  });
+
+  it("kræver samme adgang som resten af API'et", async () => {
+    const r = await app.inject({ method: "POST", url: "/api/warm", headers: { host: `localhost:${PORT}` } });
+    expect(r.statusCode).toBe(403);
   });
 });

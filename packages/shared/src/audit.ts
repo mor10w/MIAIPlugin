@@ -10,9 +10,10 @@ export const AuditEntry = z.object({
   /**
    * task = en opgavekørsel; models = henting af modeller fra /v1/models; search = web-søgning (ADR-0010);
    * index = indeksering af mapper (F15); retrieve = opslag i vidensindekset (F15);
-   * export = et ark gemt som .xlsx-fil (tillæg ADR-0012; host = mappen, fx "desktop").
+   * export = et ark gemt som .xlsx-fil (tillæg ADR-0012; host = mappen, fx "desktop");
+   * warm = standardmodellen indlæst på forhånd (#102; intet indhold sendes).
    */
-  kind: z.enum(["task", "models", "search", "index", "retrieve", "export"]),
+  kind: z.enum(["task", "models", "search", "index", "retrieve", "export", "warm"]),
   /** Opgave-id (fx "grammar") ved kind=task; "doc-search" ved opslag fra søgningen i Word-dokumentet (#105). */
   task: z.string().max(80).optional(),
   /** Endpointens host inkl. port, fx "127.0.0.1:11434". */

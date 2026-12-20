@@ -2,6 +2,7 @@ import { Caption1, MessageBar, MessageBarBody, MessageBarTitle, makeStyles, toke
 import { MIN_AGENT_CONTEXT, type DocContext, type ModelServer } from "@miai/shared";
 import { describeError } from "../errorText";
 import { useI18n, type T } from "../i18n";
+import { formatEta } from "../speedText";
 import type { TaskState } from "../useTask";
 
 const useStyles = makeStyles({
@@ -31,7 +32,18 @@ export function TaskNotices({ state, ctx, inputError }: { state: TaskState; ctx?
   return (
     <div className={s.list}>
       {state.status === "running" && state.step && (
-        <Caption1>{t("chunkProgress", { done: Math.min(state.step.done + 1, state.step.total), total: state.step.total })}</Caption1>
+        <Caption1>
+          {t("chunkProgress", { done: Math.min(state.step.done + 1, state.step.total), total: state.step.total })}
+          {state.remainingSeconds !== undefined && state.remainingSeconds >= 5 && ` ${t("chunkRemaining", { time: formatEta(t, state.remainingSeconds) })}`}
+        </Caption1>
+      )}
+      {/* Tidsestimat (#102): et skøn ud fra modellens målte hastighed, og besked, når modellen først skal indlæses. */}
+      {state.status === "running" && (state.etaSeconds !== undefined || state.modelLoading) && (
+        <Caption1 data-testid="task-eta">
+          {[state.etaSeconds !== undefined ? t("etaExpected", { time: formatEta(t, state.etaSeconds) }) : "", state.modelLoading ? t("etaLoading") : ""]
+            .filter(Boolean)
+            .join(" ")}
+        </Caption1>
       )}
       {ctx?.truncated && (state.status === "running" || done) && (
         <MessageBar intent="warning">

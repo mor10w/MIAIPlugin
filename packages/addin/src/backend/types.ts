@@ -16,6 +16,7 @@ import type {
   TaskRequest,
   TaskView,
   UserTaskFile,
+  WarmResult,
 } from "@miai/shared";
 
 /**
@@ -63,6 +64,11 @@ export interface Backend {
   resetSpeeds(): Promise<void>;
   /** Maskinens hukommelse og arkitektur (#100). Kun i bridge-tilstand: browseren kan ikke læse dem pålideligt. */
   system?(): Promise<SystemInfo>;
+  /**
+   * Forvarmning (#102): indlæser standardmodellen i baggrunden, hvis indstillingerne og politikken
+   * tillader det. Kaster ikke, når modellen ikke kan indlæses – svaret siger, hvad der skete.
+   */
+  warm(): Promise<WarmResult>;
   /** Seneste audit-logposter (kun metadata). */
   audit(): Promise<AuditEntry[]>;
   /** Kører en opgave; kalder onEvent for hver hændelse. Kaster kun ved transportfejl. */
