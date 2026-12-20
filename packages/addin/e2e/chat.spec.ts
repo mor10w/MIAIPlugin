@@ -338,6 +338,25 @@ test("Word: markeringen vises som antal ord, eller at hele dokumentet bruges (#2
   await expect(tp.page.getByText("Markering: 3 ord")).toBeVisible();
 });
 
+/**
+ * Antal gemte beskeder i chathistorikken (IndexedDB, #106). Den gemmes asynkront efter et svar, så en
+ * test skal vente på den, før panelet genindlæses – ellers kan genindlæsningen komme før gemningen.
+ */
+const savedMessages = (page: import("@playwright/test").Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((ok) => {
+        const open = indexedDB.open("miai-chat", 1);
+        open.onerror = () => ok(-1);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("chats")) return ok(0);
+          const r = db.transaction("chats").objectStore("chats").getAll();
+          r.onsuccess = () => ok((r.result as { messages: unknown[] }[]).reduce((n, c) => n + c.messages.length, 0));
+        };
+      }),
+  );
+
 test("samtalen huskes pr. dokument og ryddes med 'Ny samtale' (#26)", async ({ open }) => {
   const tp = await open({ host: "Word", apiSets: { WordApi: "1.4" }, documentUrl: "https://firma.sharepoint.com/Rapport.docx" });
   tp.model.reply = () => ({ stream: ["Rapporten handler om **levering**."] });
@@ -345,6 +364,7 @@ test("samtalen huskes pr. dokument og ryddes med 'Ny samtale' (#26)", async ({ o
   await tp.page.getByPlaceholder("Spørg om dit dokument…").fill("Hvad handler rapporten om?");
   await tp.page.keyboard.press("Enter");
   await expect(tp.page.getByText("Rapporten handler om")).toBeVisible();
+  await expect.poll(() => savedMessages(tp.page)).toBe(2);
 
   // Task pane åbnes igen på samme dokument: samtalen er der, og den går med som historik.
   await tp.page.reload();
@@ -359,6 +379,7 @@ test("samtalen huskes pr. dokument og ryddes med 'Ny samtale' (#26)", async ({ o
 
   // "Ny samtale" sletter den også fra lageret.
   await tp.page.getByRole("button", { name: "Ny samtale" }).click();
+  await expect.poll(() => savedMessages(tp.page)).toBe(0);
   await tp.page.reload();
   await tp.tab("Chat");
   await expect(tp.page.getByPlaceholder("Spørg om dit dokument…")).toBeVisible();

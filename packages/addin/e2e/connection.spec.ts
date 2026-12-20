@@ -24,7 +24,8 @@ test.describe("direkte tilstand", () => {
 
   test("uden CORS: tydelig fejl med vejledning", async ({ open }) => {
     const tp = await open({ host: "Word", selection: "Tekst", cors: false });
-    await expect(tp.page.getByText("Ingen forbindelse til modellen")).toBeVisible();
+    // Statusknappen selv: dens tooltip har samme tekst og kan være synligt et øjeblik, mens panelet starter.
+    await expect(tp.page.getByRole("button", { name: "Status: Ingen forbindelse til modellen" })).toBeVisible();
     await tp.run("Forenkl");
     await expect(tp.page.locator(".fui-MessageBarBody").filter({ hasText: "Kunne ikke forbinde" })).toContainText(/tillader CORS fra https:\/\/localhost:\d+/);
   });
