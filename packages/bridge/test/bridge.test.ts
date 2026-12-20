@@ -293,6 +293,57 @@ describe("opgaver", () => {
     expect(r.statusCode).toBe(400);
   });
 
+  it("udfyld efter eksempel (#103): bridgen håndhæver maskinpolitikkens loft og kræver struktureret output", async () => {
+    const fill = (srv: FastifyInstance, total: number) =>
+      srv.inject({
+        method: "POST",
+        url: "/api/tasks/fill-range",
+        headers: H,
+        payload: {
+          context: { host: "excel", table: "row\tTekst\n5\tRema 1000\n6\tDSB" },
+          params: { prompt: "Kategori", target: "Kategori", total: String(total) },
+        },
+      });
+    const pf = join(dir, "policy.json");
+    writeFileSync(pf, JSON.stringify({ allowedHosts: ["127.0.0.1"], locked: true, fillMaxRows: 15 }));
+    const store = new ConfigStore(dir, pf);
+    store.update(Settings.parse({ endpoints: [{ id: "mock", name: "Mock", baseUrl: mockUrl }], activeEndpoint: "mock", defaultModel: "mock-model" }));
+    const limited = await buildServer({ store, port: PORT });
+
+    // Add-in'et siger, at kørslen har 40 rækker: over loftet, også selv om portionen kun har to.
+    lastBody = undefined;
+    const over = events((await fill(limited, 40)).payload).at(-1);
+    expect(over).toMatchObject({ type: "error" });
+    expect(JSON.stringify(over)).toContain("Der kan højst udfyldes 15 rækker pr. kørsel");
+    expect(lastBody).toBeUndefined();
+
+    nextReply = [
+      JSON.stringify({
+        rows: [
+          { row: 5, value: "Mad" },
+          { row: 6, value: "Transport" },
+        ],
+      }),
+    ];
+    const ok = events((await fill(limited, 15)).payload);
+    expect(ok.at(-1)).toMatchObject({ type: "done" });
+    expect(lastBody.response_format.type).toBe("json_schema");
+    expect(lastBody.temperature).toBe(0);
+
+    // Uden struktureret output ville svaret være et gæt: ingen kørsel.
+    store.update(
+      Settings.parse({
+        endpoints: [{ id: "mock", name: "Mock", baseUrl: mockUrl, structuredOutput: "none" }],
+        activeEndpoint: "mock",
+        defaultModel: "mock-model",
+      }),
+    );
+    lastBody = undefined;
+    const none = events((await fill(limited, 2)).payload).at(-1);
+    expect(JSON.stringify(none)).toContain("kræver struktureret output");
+    expect(lastBody).toBeUndefined();
+  });
+
   it("melder fejl når endpoint ikke svarer", async () => {
     const store = new ConfigStore(dir, join(dir, "none.json"));
     store.update(Settings.parse({ endpoints: [{ id: "dead", name: "Død", baseUrl: "http://127.0.0.1:9/v1" }], activeEndpoint: "dead", defaultModel: "m" }));

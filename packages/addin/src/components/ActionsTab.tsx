@@ -21,6 +21,7 @@ import {
 import { ArrowLeft20Regular, ChevronRight20Regular, Play20Filled, SearchInfo20Regular, Stop20Regular } from "@fluentui/react-icons";
 import {
   diagramToSvg,
+  FILL_RANGE_TASK,
   formatForView,
   parseTsv,
   stripEmphasis,
@@ -47,6 +48,7 @@ import { useAgentOptions } from "../useAgentOptions";
 import { planWithReads } from "../agentRun";
 import { AgentPlanView } from "./AgentPlanView";
 import { DesignPreview } from "./DesignPreview";
+import { FillRange } from "./FillRange";
 import type { AgentRequest } from "./ChatTab";
 import { ApplyBar } from "./ApplyBar";
 import { EmptyState, IconTile, SectionLabel, TextSkeleton, useKitStyles } from "./kit";
@@ -338,6 +340,8 @@ export function ActionsTab({
   const hasResult = !!state.text || state.result !== undefined;
   const isAgent = task.id === "agent";
   const isDesign = task.id === "design-deck";
+  // Udfyld efter eksempel (#103) har sin egen visning: opsætning, forhåndsvisning, fremdrift og fortryd.
+  const isFill = task.id === FILL_RANGE_TASK;
   const showApply =
     !isAgent && !isDesign && state.status === "done" && modes.length > 0 && !(task.id === "grammar" && !(state.result as GrammarResult).edits.length);
 
@@ -356,37 +360,40 @@ export function ActionsTab({
           </div>
         </div>
 
-        {task.params
-          .filter((p) => p.name !== "language")
-          .map((p) =>
-            p.kind === "select" ? (
-              <Field key={p.name} label={p.label[lang]}>
-                <Dropdown
-                  value={p.options?.find((o) => o.value === params[p.name])?.label[lang] ?? ""}
-                  selectedOptions={params[p.name] ? [params[p.name]] : []}
-                  onOptionSelect={(_, d) => setParams((x) => ({ ...x, [p.name]: d.optionValue ?? "" }))}
-                >
-                  {p.options?.map((o) => (
-                    <Option key={o.value} value={o.value}>
-                      {o.label[lang]}
-                    </Option>
-                  ))}
-                </Dropdown>
-              </Field>
-            ) : (
-              <Field key={p.name} label={p.label[lang]}>
-                <Textarea
-                  resize="vertical"
-                  rows={3}
-                  placeholder={p.placeholder?.[lang]}
-                  value={params[p.name] ?? ""}
-                  onChange={(_, d) => setParams((x) => ({ ...x, [p.name]: d.value }))}
-                />
-              </Field>
-            ),
-          )}
+        {isFill && <FillRange adapter={adapter} task={task} />}
 
-        {params.material && (
+        {!isFill &&
+          task.params
+            .filter((p) => p.name !== "language")
+            .map((p) =>
+              p.kind === "select" ? (
+                <Field key={p.name} label={p.label[lang]}>
+                  <Dropdown
+                    value={p.options?.find((o) => o.value === params[p.name])?.label[lang] ?? ""}
+                    selectedOptions={params[p.name] ? [params[p.name]] : []}
+                    onOptionSelect={(_, d) => setParams((x) => ({ ...x, [p.name]: d.optionValue ?? "" }))}
+                  >
+                    {p.options?.map((o) => (
+                      <Option key={o.value} value={o.value}>
+                        {o.label[lang]}
+                      </Option>
+                    ))}
+                  </Dropdown>
+                </Field>
+              ) : (
+                <Field key={p.name} label={p.label[lang]}>
+                  <Textarea
+                    resize="vertical"
+                    rows={3}
+                    placeholder={p.placeholder?.[lang]}
+                    value={params[p.name] ?? ""}
+                    onChange={(_, d) => setParams((x) => ({ ...x, [p.name]: d.value }))}
+                  />
+                </Field>
+              ),
+            )}
+
+        {!isFill && params.material && (
           <div className={s.runRow}>
             <Caption1 className={s.muted}>{t("agentMaterial")}</Caption1>
             <Button size="small" appearance="subtle" onClick={() => setParams(({ material: _, ...rest }) => rest)}>
@@ -395,19 +402,21 @@ export function ActionsTab({
           </div>
         )}
 
-        <div className={s.runRow}>
-          {running ? (
-            <Button icon={<Stop20Regular />} onClick={stop}>
-              {t("stop")}
-            </Button>
-          ) : (
-            <Button appearance="primary" icon={<Play20Filled />} onClick={() => void run()}>
-              {t("run")}
-            </Button>
-          )}
-          <span className={s.grow} />
-          {state.model && <Caption1 className={s.muted}>{state.model}</Caption1>}
-        </div>
+        {!isFill && (
+          <div className={s.runRow}>
+            {running ? (
+              <Button icon={<Stop20Regular />} onClick={stop}>
+                {t("stop")}
+              </Button>
+            ) : (
+              <Button appearance="primary" icon={<Play20Filled />} onClick={() => void run()}>
+                {t("run")}
+              </Button>
+            )}
+            <span className={s.grow} />
+            {state.model && <Caption1 className={s.muted}>{state.model}</Caption1>}
+          </div>
+        )}
       </Card>
 
       <TaskNotices state={state} ctx={ctxRef.current} inputError={inputError} />

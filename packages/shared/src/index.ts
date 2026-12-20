@@ -25,3 +25,4 @@ export * from "./design.js";
 export * from "./knowledge.js";
 export * from "./speed.js";
 export * from "./warm.js";
+export * from "./fill.js";
