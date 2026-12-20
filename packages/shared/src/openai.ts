@@ -83,6 +83,11 @@ export interface StreamChunk {
   /** Serveren afviste indstillingen for tænkning, så forespørgslen blev sendt uden den. */
   thinkingIgnored?: true;
   text?: string;
+  /**
+   * Antal tegn, modellen har tænkt i dette chunk (reasoning_content). Selve teksten gives ikke
+   * videre; længden bruges kun til at måle, hvornår modellen begyndte at skrive, og hvor hurtigt (#100).
+   */
+  reasoningChars?: number;
   usage?: { promptTokens?: number; completionTokens?: number };
   toolCalls?: ToolCallDelta[];
   finishReason?: string | null;
@@ -243,7 +248,7 @@ export function resetRejectedFields(): void {
   thinkingDropped.clear();
 }
 
-/** Streamer en chat completion og giver tekst-deltaer. `reasoning_content` ignoreres bevidst. */
+/** Streamer en chat completion og giver tekst-deltaer. Indholdet af `reasoning_content` gives bevidst ikke videre – kun dets længde. */
 export async function* streamChat(ep: Endpoint, p: ChatParams, opts: ClientOptions = {}): AsyncGenerator<StreamChunk> {
   const body: Record<string, unknown> = {
     ...ep.extraBody,
@@ -417,8 +422,17 @@ export function parseSseLine(line: string): StreamChunk | "done" | null {
   const text = (choice as { delta?: { content?: string | null } } | undefined)?.delta?.content ?? undefined;
   const toolCalls = fullToolCalls((choice as { delta?: { tool_calls?: RawToolCallDelta[] } } | undefined)?.delta?.tool_calls);
   const usage = mapUsage(json.usage);
-  if (!text && !usage && !toolCalls) return null;
-  return { text: text ?? undefined, usage, toolCalls, finishReason: choice?.finish_reason ?? null };
+  // Tænkning: `reasoning_content` (vLLM, llama.cpp, LM Studio) eller `reasoning` (Ollama).
+  const delta = (choice as { delta?: { reasoning_content?: unknown; reasoning?: unknown } } | undefined)?.delta;
+  const reasoning = typeof delta?.reasoning_content === "string" ? delta.reasoning_content : typeof delta?.reasoning === "string" ? delta.reasoning : "";
+  if (!text && !usage && !toolCalls && !reasoning) return null;
+  return {
+    text: text ?? undefined,
+    usage,
+    toolCalls,
+    finishReason: choice?.finish_reason ?? null,
+    ...(reasoning ? { reasoningChars: reasoning.length } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------

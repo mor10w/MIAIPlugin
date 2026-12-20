@@ -11,8 +11,11 @@ export const DIST = resolve(fileURLToPath(new URL("../../dist", import.meta.url)
 
 /** Svar fra mock-modellen pr. forespørgsel. */
 export type ModelReply =
-  /** Streamet svar (SSE), ét chunk pr. element. promptTokens sendes som usage (kun med stream_options). */
-  | { stream: string[]; promptTokens?: number; finishReason?: string }
+  /**
+   * Streamet svar (SSE), ét chunk pr. element. promptTokens og completionTokens sendes som usage
+   * (kun med stream_options). delayMs er pausen mellem chunks (standard 5 ms) – til hastighedsmålingen (#100).
+   */
+  | { stream: string[]; promptTokens?: number; completionTokens?: number; delayMs?: number; finishReason?: string }
   /** HTTP-fejl fra endpointen. */
   | { status: number; error: string }
   /** Server, der ignorerer stream=true og svarer med ét JSON-objekt. */
@@ -30,9 +33,9 @@ export interface ChatRequestBody {
   [key: string]: unknown;
 }
 
-/** Værktøjets eget API ud over /v1 (#73): Ollamas /api/show og /api/ps, LM Studios /api/v1/models. */
+/** Værktøjets eget API ud over /v1 (#73): Ollamas /api/show, /api/ps og /api/tags, LM Studios /api/v1/models. */
 export interface MockNative {
-  ollama?: { show: unknown; ps?: unknown };
+  ollama?: { show: unknown; ps?: unknown; tags?: unknown };
   lmstudio?: unknown;
 }
 
@@ -79,9 +82,11 @@ export class MockModel {
           ? native.ollama.show
           : native?.ollama && req.url === "/api/ps"
             ? (native.ollama.ps ?? { models: [] })
-            : native?.lmstudio && req.url === "/api/v1/models"
-              ? native.lmstudio
-              : undefined;
+            : native?.ollama && req.url === "/api/tags"
+              ? (native.ollama.tags ?? { models: [] })
+              : native?.lmstudio && req.url === "/api/v1/models"
+                ? native.lmstudio
+                : undefined;
       if (nativeReply !== undefined) {
         if (req.method === "POST") await readBody(req);
         res.setHeader("content-type", "application/json");
@@ -146,13 +151,14 @@ export class MockModel {
               ...r.stream.map((content, i) => ({
                 choices: [{ delta: { content }, finish_reason: i === r.stream.length - 1 ? (r.finishReason ?? "stop") : null }],
               })),
-              ...(r.promptTokens !== undefined && body.stream_options
-                ? [{ choices: [], usage: { prompt_tokens: r.promptTokens, completion_tokens: 10 } }]
+              ...((r.promptTokens !== undefined || r.completionTokens !== undefined) && body.stream_options
+                ? [{ choices: [], usage: { prompt_tokens: r.promptTokens, completion_tokens: r.completionTokens ?? 10 } }]
                 : []),
             ];
+      const delay = "stream" in r ? (r.delayMs ?? 5) : 5;
       for (const c of chunks) {
         res.write(`data: ${JSON.stringify(c)}\n\n`);
-        await new Promise((ok) => setTimeout(ok, 5)); // realistisk streaming: flere renders i UI'et
+        await new Promise((ok) => setTimeout(ok, delay)); // realistisk streaming: flere renders i UI'et
       }
       res.end("data: [DONE]\n\n");
     });

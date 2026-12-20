@@ -4,9 +4,11 @@ import type { Endpoint } from "./types.js";
  * Modellens kontekst og kapabiliteter fra værktøjets eget API (#73). OpenAI's /v1/models oplyser
  * hverken konteksten (Ollama) eller den indlæste kontekst (LM Studio), så de læses her:
  *  - Ollama: POST /api/show (Modelfile-parametre, trænet maks., capabilities) og GET /api/ps
- *    (konteksten, en indlæst model faktisk kører med).
+ *    (konteksten, en indlæst model faktisk kører med – og dermed om den er indlæst).
  *  - LM Studio: GET /api/v1/models (max_context_length, den indlæste instans' context_length,
  *    vision og trained_for_tool_use).
+ * Modellens størrelse (#100) læses kun, når der bedes om den (`withSize`, fra Indstillinger):
+ * Ollama GET /api/tags (`size`), LM Studio `size_bytes` i samme svar som ovenfor.
  * Kaldene går til samme host og port som endpointen, så politikken (allowedHosts) er uændret.
  */
 
@@ -37,6 +39,13 @@ export interface ModelDetails {
   vision?: boolean;
   tools?: boolean;
   thinking?: boolean;
+  /**
+   * Var modellen indlæst i værktøjet, da der blev spurgt? Ukendt (andre værktøjer) = undefined.
+   * Bruges til at holde ventetiden på indlæsning ude af målingen af tid til første tegn (#100).
+   */
+  loaded?: boolean;
+  /** Modellens størrelse på disken i bytes, når værktøjet oplyser den (#100). */
+  sizeBytes?: number;
 }
 
 /**
@@ -86,15 +95,30 @@ export function parseOllamaShow(model: string, json: unknown): ModelDetails | un
   };
 }
 
-/** Konteksten for modellen i Ollamas GET /api/ps, hvis den er indlæst. */
-export function parseOllamaPs(model: string, json: unknown): number | undefined {
+/** Modellens post i en af Ollamas lister (/api/ps, /api/tags), hvor navnet står i `model` eller `name`. */
+function ollamaEntry(model: string, json: unknown): Record<string, unknown> | undefined {
   const models = (json as { models?: unknown } | null)?.models;
   if (!Array.isArray(models)) return undefined;
-  const hit = models.find((m) => {
+  return models.find((m) => {
     const name = (m as { model?: unknown; name?: unknown })?.model ?? (m as { name?: unknown })?.name;
     return typeof name === "string" && sameOllamaModel(name, model);
-  }) as { context_length?: unknown } | undefined;
-  return positive(hit?.context_length);
+  }) as Record<string, unknown> | undefined;
+}
+
+/** Konteksten for modellen i Ollamas GET /api/ps, hvis den er indlæst. */
+export function parseOllamaPs(model: string, json: unknown): number | undefined {
+  return positive(ollamaEntry(model, json)?.context_length);
+}
+
+/** Står modellen i Ollamas GET /api/ps, er den indlæst. Et ulæseligt svar = ukendt. */
+export function ollamaLoaded(model: string, json: unknown): boolean | undefined {
+  if (!Array.isArray((json as { models?: unknown } | null)?.models)) return undefined;
+  return ollamaEntry(model, json) !== undefined;
+}
+
+/** Modellens størrelse på disken (bytes) fra Ollamas GET /api/tags. */
+export function parseOllamaTags(model: string, json: unknown): number | undefined {
+  return positive(ollamaEntry(model, json)?.size);
 }
 
 /** Svaret fra LM Studios GET /api/v1/models. */
@@ -103,6 +127,7 @@ export function parseLmStudioModels(model: string, json: unknown): ModelDetails 
   if (!Array.isArray(models)) return undefined;
   type Lms = {
     key?: unknown;
+    size_bytes?: unknown;
     max_context_length?: unknown;
     loaded_instances?: { id?: unknown; config?: { context_length?: unknown } }[];
     capabilities?: { vision?: unknown; trained_for_tool_use?: unknown; reasoning?: unknown };
@@ -115,11 +140,14 @@ export function parseLmStudioModels(model: string, json: unknown): ModelDetails 
   const instance = instances.find((i) => i?.id === model) ?? instances[0];
   const loaded = positive(instance?.config?.context_length);
   const caps = entry.capabilities && typeof entry.capabilities === "object" ? entry.capabilities : undefined;
+  const size = positive(entry.size_bytes);
   return {
     model,
     server: "lmstudio",
     ...(loaded ? { contextTokens: loaded, contextSource: "lmstudio-loaded" as const } : {}),
     maxContextTokens: positive(entry.max_context_length),
+    loaded: instances.length > 0,
+    ...(size ? { sizeBytes: size } : {}),
     ...(caps
       ? {
           vision: caps.vision === true,
@@ -171,7 +199,7 @@ export function clearNativeCache(): void {
 export async function fetchNativeModelInfo(
   ep: Pick<Endpoint, "baseUrl" | "apiKey">,
   model: string,
-  opts: { signal?: AbortSignal; fetch?: Fetch; fresh?: boolean } = {},
+  opts: { signal?: AbortSignal; fetch?: Fetch; fresh?: boolean; withSize?: boolean } = {},
 ): Promise<ModelDetails | undefined> {
   const fetchFn = opts.fetch ?? fetch;
   const root = serverRoot(ep.baseUrl);
@@ -192,8 +220,18 @@ export async function fetchNativeModelInfo(
         );
         if (!show) continue;
         // En indlæst model kører med den kontekst, den blev indlæst med – også når Modelfile siger andet.
-        const loaded = parseOllamaPs(model, await getJson(fetchFn, `${root}/api/ps`, { headers: auth, signal: opts.signal }).catch(() => undefined));
-        return loaded ? { ...show, contextTokens: loaded, contextSource: "ollama-loaded" } : show;
+        const ps = await getJson(fetchFn, `${root}/api/ps`, { headers: auth, signal: opts.signal }).catch(() => undefined);
+        const loaded = parseOllamaPs(model, ps);
+        const isLoaded = ollamaLoaded(model, ps);
+        const size = opts.withSize
+          ? parseOllamaTags(model, await getJson(fetchFn, `${root}/api/tags`, { headers: auth, signal: opts.signal }).catch(() => undefined))
+          : undefined;
+        return {
+          ...show,
+          ...(loaded ? { contextTokens: loaded, contextSource: "ollama-loaded" as const } : {}),
+          ...(isLoaded !== undefined ? { loaded: isLoaded } : {}),
+          ...(size ? { sizeBytes: size } : {}),
+        };
       }
       const lms = parseLmStudioModels(model, await getJson(fetchFn, `${root}/api/v1/models`, { headers: auth, signal: opts.signal }));
       if (lms) return lms;

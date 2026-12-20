@@ -1,6 +1,10 @@
 import {
   activeEndpoint,
   cachedModels,
+  CELL_ASK_TASK,
+  parseSpeeds,
+  recordSpeed,
+  type ModelSpeed,
   checkSettings,
   clearModelCache,
   defaultPolicy,
@@ -49,6 +53,8 @@ const KEY_POLICY = "miai.policy.v1";
 const KEY_USER_TASKS = "miai.userTasks.v1";
 /** Audit-loggen som ringbuffer (kun metadata). */
 const KEY_AUDIT = "miai.audit.v1";
+/** Modellernes målte hastighed (#100): kun adresse, modelnavn og tal. */
+const KEY_SPEED = "miai.speed.v1";
 
 /**
  * localStorage pr. add-in-origin. Kan være utilgængelig eller blive ryddet (fx privat tilstand,
@@ -228,7 +234,7 @@ export class DirectBackend implements Backend {
     const ep = Endpoint.parse(endpoint);
     if (!isUrlAllowed(ep.baseUrl, this.policyNow)) throw new Error("Endpoint er ikke tilladt af politikken.");
     // Fra Indstillinger: spørg altid værktøjet igen (fx efter at konteksten er ændret).
-    return modelDetails(ep, model, { signal: timeout(5_000), client: this.client, fresh: true });
+    return modelDetails(ep, model, { signal: timeout(5_000), client: this.client, fresh: true, withSize: true });
   }
 
   async probe(endpoint: Endpoint): Promise<ProbeResult> {
@@ -246,6 +252,14 @@ export class DirectBackend implements Backend {
 
   async audit(): Promise<AuditEntry[]> {
     return this.loadAudit();
+  }
+
+  async speeds(): Promise<ModelSpeed[]> {
+    return load(KEY_SPEED, parseSpeeds, () => []);
+  }
+
+  async resetSpeeds(): Promise<void> {
+    store.set(KEY_SPEED, "[]");
   }
 
   /** Indbygget opgave, evt. suppleret med brugerdefinerede fra localStorage. */
@@ -301,6 +315,12 @@ export class DirectBackend implements Backend {
     const ep = activeEndpoint(settings);
     try {
       const summary = await executeTask(task, req, { settings, endpoint: ep, policy: this.policyNow, emit: onEvent, signal, client: this.client });
+      // Hastighed (#100). Regnearksfunktionen kører flere kald ad gangen, som deler serverens kraft,
+      // og interne opgaver (forbindelsestjekket) er for korte: begge holdes ude af gennemsnittet.
+      if (summary.timing && !task.internal && id !== CELL_ASK_TASK) {
+        const speeds = load(KEY_SPEED, parseSpeeds, () => []);
+        store.set(KEY_SPEED, JSON.stringify(recordSpeed(speeds, ep.baseUrl, summary.model, summary.timing, Date.now())));
+      }
       if (settings.auditLog) {
         this.pushAudit({
           ts: new Date().toISOString(),
