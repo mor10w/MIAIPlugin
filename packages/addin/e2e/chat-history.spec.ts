@@ -122,8 +122,8 @@ test("en samtale på 100 beskeder sendes inden for budgettet via et resumé, og 
   await expect(tp.page.getByText("Spørgsmål 1:", { exact: false })).toBeVisible();
 
   // Resuméet gemmes: efter genindlæsning bruges det igen uden et nyt resumé.
-  const covers = (await records(tp.page))[0].covers!;
-  expect(covers).toBeGreaterThan(50);
+  // Historikken gemmes asynkront: vent på resuméet i lageret, før panelet genindlæses.
+  await expect.poll(async () => (await records(tp.page))[0]?.covers ?? 0).toBeGreaterThan(50);
   await tp.page.reload();
   await tp.tab("Chat");
   await expect(tp.page.getByTestId("chat-summary")).toBeVisible();
@@ -145,6 +145,8 @@ test("afsnitshenvisninger virker i en genåbnet samtale", async ({ open }) => {
   await tp.tab("Chat");
   await ask(tp.page, "Hvor står bindingen?");
   await expect(tp.page.locator("button.docref")).toHaveText(["[¶3]"]);
+  // Historikken gemmes asynkront: vent på svaret i lageret, før panelet genindlæses.
+  await expect.poll(async () => (await records(tp.page))[0]?.count ?? 0).toBe(2);
 
   await tp.page.reload();
   await tp.tab("Chat");
