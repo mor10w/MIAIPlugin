@@ -51,6 +51,12 @@ type Open = (opts: TaskpaneOptions) => Promise<Taskpane>;
  * simuleret Office.js og rydder op efter testen. Alle porte er dynamiske, så en lokal Ollama
  * på 11434 ikke forstyrrer.
  */
+/**
+ * Indstillinger, der ellers ville give ekstra modelkald i alle tests: kontrollen efter agentens plan
+ * (#104). Tests, der afprøver den, slår den til med `settings: { agentVerify: true }`.
+ */
+const QUIET = { agentVerify: false };
+
 export const test = base.extend<{ open: Open }>({
   open: async ({ page }, use) => {
     const cleanup: (() => Promise<void>)[] = [];
@@ -69,6 +75,7 @@ export const test = base.extend<{ open: Open }>({
       if (opts.mode === "bridge") {
         const endpointExtra = opts.endpoint ?? {};
         const bridge = await startBridge(model.url, {
+          ...QUIET,
           ...opts.settings,
           ...(Object.keys(endpointExtra).length ? { endpoints: [{ id: "mock", name: "Mock", baseUrl: model.url, ...endpointExtra }] } : {}),
         });
@@ -81,7 +88,12 @@ export const test = base.extend<{ open: Open }>({
         cleanup.push(host.stop);
         origin = host.origin;
         // Direkte tilstand: indstillingerne ligger i add-in'ets localStorage – peg dem på mock-modellen.
-        const settings = { endpoints: [{ id: "mock", name: "Mock", baseUrl: model.url, ...opts.endpoint }], activeEndpoint: "mock", ...opts.settings };
+        const settings = {
+          endpoints: [{ id: "mock", name: "Mock", baseUrl: model.url, ...opts.endpoint }],
+          activeEndpoint: "mock",
+          ...QUIET,
+          ...opts.settings,
+        };
         await page.addInitScript((s) => localStorage.setItem("miai.settings.v1", s), JSON.stringify(settings));
       }
 

@@ -29,7 +29,7 @@ export const MODEL_GROUPS = [
     id: "agent",
     label: { da: "Agent", en: "Agent" },
     hint: { da: "Planer, der ændrer dokumentet – også fra chatten", en: "Plans that change the document – also from the chat" },
-    tasks: ["agent"],
+    tasks: ["agent", "agent-check"],
   },
   {
     id: "chat",
