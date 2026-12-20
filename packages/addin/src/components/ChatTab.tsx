@@ -397,7 +397,7 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
         const data = found.text ? withoutFakePlan(found.text).text : "";
         if (found.status !== "done" || !data) return;
         setMessages((m) => [...m, { role: "assistant", content: data, model: found.model, sources: found.sources }]);
-        return makePlan({ ...planExtra, material: chartMaterial(data).slice(0, 3_900) });
+        return makePlan({ ...planExtra, material: chatMaterial([data]).slice(0, 3_900) });
       }
       setMessages((m) => [...m, { role: "assistant", content: plan.summary, model: final.model, plan, planCtx: ctx }]);
     };

@@ -107,6 +107,8 @@ test("uden web-søgning vises agentens forklaring som før", async ({ open }) =>
   await tp.page.keyboard.press("Enter");
   await expect(tp.page.getByText("Jeg har ikke kurserne.")).toBeVisible();
   expect(tp.model.requests).toHaveLength(1);
+});
+
 test("opslag, der skal ind i arket, går til chatten og søger – ikke til agenten, som ikke kan søge", async ({ open }) => {
   const tp = await open({
     host: "Excel",
