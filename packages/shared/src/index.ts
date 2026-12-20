@@ -16,6 +16,7 @@ export * from "./defaults.js";
 export * from "./audit.js";
 export * from "./export.js";
 export * from "./agent.js";
+export * from "./agentCheck.js";
 export * from "./agentText.js";
 export * from "./paragraphRefs.js";
 export * from "./chartMaterial.js";

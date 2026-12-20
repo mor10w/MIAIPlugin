@@ -471,6 +471,9 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
      - **Flere ark:** agenten kender alle ark i projektmappen (navn, brugt område og overskrifter) og kan skrive på et andet ark, oprette et nyt ark og omdøbe et ark, fx *"lav et nyt ark med den samlede omsætning"*. Fortryd dækker alle berørte ark. Værdierne ser den kun for markeringen.
    - PowerPoint: erstat tekst, skriv ny tekst i en figur, opret et slide fra præsentationens layouts, slet og flyt slides.
    - I Excel kan agenten først **læse** det, den mangler at se, fx et andet ark eller et område uden for markeringen. Det ændrer intet og kræver ingen godkendelse; du ser "Læser Budget!A1:F40…", mens det sker. Den kan læse højst tre gange, før den skal lave planen.
+   - I Word og PowerPoint kan agenten på samme måde læse det, den ikke ser:
+     - **Word:** har du markeret noget i et længere dokument, kan den læse afsnit før og efter markeringen, fx for at se, hvordan resten af dokumentet skriver priser. Ændringerne gælder stadig kun markeringen. Er dokumentet længere, end modellen kan se på én gang, kan den læse resten, og så kan den også ændre i det. Du ser "Læser ¶120–180…", mens det sker.
+     - **PowerPoint:** i en lang præsentation er teksten på de sidste slides ikke med. Agenten kan læse en slide i sin helhed, før den retter i den.
    - På samme måde kan agenten **spore en formel**, før den planlægger: hvilke celler en celle regnes ud fra (fx *"B3 viser #DIV/0! – find fejlen og ret den"*), og hvilke celler der bruger en celle (fx *"hvad går i stykker, hvis jeg sletter B2?"*). MIAI følger kæden i Excel, også på tværs af ark, og agenten får en kort liste med adresse, formel, værdi og fejl – højst 200 celler, og højst to sporinger ad gangen. Det ændrer intet og kræver ingen godkendelse. Præcedenter kræver Excel 2021 eller nyere eller Microsoft 365 (ExcelApi 1.12), afhængige ExcelApi 1.13; i ældre Excel får agenten ikke tilbudt sporingen og læser områder i stedet. Samme sporing bruges af **Find fejlkilden** under Handlinger.
 2. **Bekræft.** Fjern fluebenet ved de handlinger, du ikke vil have udført. **Vis i dokumentet** under en handling markerer det sted, den gælder (celler, tabel, afsnit, tekst eller slide), uden at ændre noget.
    - Handlinger, der sletter indhold, er markeret *Fjerner indhold*.
@@ -478,6 +481,9 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
    - Handlinger, der ikke kan udføres, er fravalgt med årsagen. Det gælder fx tekst, modellen har citeret forkert, så den ikke findes i dokumentet.
    - I Word udføres ændringerne som standard **som sporede ændringer**, så du også kan gennemgå dem i Word.
 3. **Udfør.** Hver handling får ✓ eller en forklaring. Fejler nogle af handlingerne, kan du trykke **Bed modellen rette det, der fejlede**: fejlene sendes til modellen, som foreslår en rettelse. Det, der lykkedes, er udført og gentages ikke.
+4. **Kontrol.** Bagefter læser MIAI det ændrede tilbage, og modellen vurderer, om resultatet svarer til det, du bad om. Du ser *Kontrollerer resultatet…* og derefter enten en bekræftelse eller en liste over det, der ikke passer, fx at et ord stadig står et sted. **Bed modellen rette det** giver en ny plan, som du godkender som før; intet ændres af kontrollen selv. **Stop** afbryder kontrollen.
+   - Kontrollen koster et ekstra kald til modellen. Er modellen langsom, kan du slå den fra under **Indstillinger → Privatliv og politik → Kontrollér agentens resultat**.
+   - Modellen ser kun teksten, ikke kommentarer, sporede ændringer eller formatering. I Excel ser den værdierne i de celler, planen skrev i; en plan med kun formatering kontrolleres ikke.
 
 **Formateringen bevares.** Agenten ser dokumentet afsnit for afsnit med typografi (overskrift, brødtekst, punkt, tabel), så den kan arbejde med strukturen frem for imod den:
 - **Erstat** ændrer kun de ord, der faktisk er forskellige. Fed, kursiv og links omkring dem bliver stående.

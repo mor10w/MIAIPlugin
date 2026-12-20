@@ -52,6 +52,13 @@ export const DocContext = z.object({
     .max(5_000)
     .optional(),
   /**
+   * Word, agent-tilstand (#104): antal afsnit i hele dokumentet, og hvilket afsnit i dokumentet
+   * markeringens første afsnit er (1 = første). Fortæller modellen, hvad den ikke ser, så den kan
+   * læse med readParagraphs. Udeladt, når det ikke kunne bestemmes.
+   */
+  docParagraphs: z.number().int().min(0).max(1_000_000).optional(),
+  firstParagraph: z.number().int().min(1).max(1_000_000).optional(),
+  /**
    * Excel, agent-tilstand: tabeller (ListObjects) på arket og kolonnernes talformat, så nye
    * rækker og celler kan få samme formatering som data.
    */
@@ -87,6 +94,8 @@ export const DocContext = z.object({
               /** title/body = pladsholdere fra layoutet; text = egen tekstboks; other = figur uden tekst. */
               kind: z.enum(["title", "body", "text", "other"]),
               text: z.string().max(10_000),
+              /** PowerPoint (#104): teksten er ikke med, fordi præsentationen er længere end konteksten. Kan læses med readSlide. */
+              cut: z.boolean().optional(),
             }),
           )
           .max(100),
@@ -350,6 +359,12 @@ export const Settings = z.object({
    * af politikken, så organisationen styrer, om agenten må skrive filer på maskinen.
    */
   agentExport: z.boolean().default(false),
+  /**
+   * Kontrol efter agentens plan (#104): det, planen ændrede, læses tilbage, og modellen vurderer i
+   * et ekstra kald, om resultatet svarer til ønsket. Kan slås fra af hensyn til langsomme modeller.
+   * Kontrollen ændrer intet; en rettelse er en ny plan, der skal godkendes.
+   */
+  agentVerify: z.boolean().default(true),
   /** Forvarmning af standardmodellen (#102). Kan forbydes af politikken. */
   preload: PreloadMode.default("local"),
   /** Mappe med brugerdefinerede opgaver (F14). Kun bridge kan læse mapper; tom = <config>/tasks. */

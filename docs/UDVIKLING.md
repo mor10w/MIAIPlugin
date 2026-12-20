@@ -415,6 +415,14 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Excel 2019 eller ældre (uden ExcelApi 1.12): **Find fejlkilden** viser forklaringen om, at Excel ikke kan spore, **Forklar formel** virker som før, og agenten læser områder i stedet for at spore
 - [ ] Excel 2021 (ExcelApi 1.12–1.14 uden 1.15): sporing af både præcedenter og afhængige virker; notér, hvilke requirement sets der meldes understøttet på Windows, Mac og web
 
+**Agenten læser og kontrollerer (#104)** (simuleringen kender kun de Office-kald, add-in'et bruger; brug en model i 4B- og 12–14B-klassen):
+- [ ] Word, en markering midt i et dokument: *"skriv, om prisen er med eller uden moms, som resten af dokumentet"* viser "Læser ¶1–…", og planen ændrer kun i markeringen
+- [ ] Word, et dokument på over 30 sider uden markering: et ønske om noget sidst i dokumentet læser resten og ændrer det rigtige afsnit; notér, om markeringens placering findes rigtigt, når samme afsnit står flere steder
+- [ ] PowerPoint med 30+ slides med meget tekst: et ønske om de sidste slides læser sliden, og `replace` udføres
+- [ ] Kontrollen efter en plan, der bevidst kun retter første forekomst: kontrollen nævner den anden, *Bed modellen rette det* giver en ny plan, og intet ændres før godkendelse
+- [ ] Kontrollen efter en korrekt plan: bekræftelse, ingen opdigtede problemer om formatering eller kommentarer; notér ventetiden med en langsom model, og at **Stop** afbryder
+- [ ] Indstillinger → Privatliv og politik → *Kontrollér agentens resultat* slået fra: ingen kontrol og intet ekstra kald
+
 **Excel – udfyld efter eksempel (#103)** (simuleringen kender kun de Excel-kald, add-in'et bruger; et ark med 500 tekstrækker, fx posteringer, og en tom kategorikolonne med 3–5 udfyldte eksempler):
 - [ ] Panelet foreslår den tomme kolonne som mål og de andre som input; **Forhåndsvis** viser 10 rækker, og arket er urørt, og Ctrl+Z har intet nyt trin, før der godkendes
 - [ ] 500 rækker med en 4B-model (fx `qwen3:4b`) og en 12–14B-model: notér tiden pr. portion, om tidsestimatet passer, og hvor mange rækker der springes over

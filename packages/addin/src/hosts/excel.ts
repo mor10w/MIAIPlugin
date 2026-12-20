@@ -5,6 +5,7 @@ import {
   parseTsv,
   rangeBox,
   writesCells,
+  writtenRanges,
   type AgentAction,
   type AgentRead,
   type ApplyMode,
@@ -24,6 +25,7 @@ import { traceSupport, traceText } from "./excelTraceReader";
 import type {
   AgentOptions,
   AgentOutcome,
+  AgentReadBack,
   AgentStepResult,
   ApplyOutcome,
   ContextOptions,
@@ -594,6 +596,7 @@ export class ExcelAdapter implements HostAdapter {
     return Excel.run(async (ctx) => {
       const parts: string[] = [];
       for (const read of reads.slice(0, MAX_READS)) {
+        if (!("address" in read)) continue;
         try {
           if (read.action !== "readRange") {
             let sheet = active;
@@ -639,6 +642,24 @@ export class ExcelAdapter implements HostAdapter {
       }
       return parts.join("\n\n");
     });
+  }
+
+  /**
+   * Kontrol efter planen (#104): værdierne i de områder, planens handlinger har skrevet i, læst på
+   * samme måde som readRange. Formatering kan ikke ses i værdier; en plan med kun formatering giver
+   * tom tekst, og så springes kontrollen over.
+   */
+  async agentReadBack(actions: AgentAction[], dc: DocContext): Promise<AgentReadBack> {
+    const ranges = writtenRanges(actions, dc);
+    const parts: string[] = [];
+    for (let i = 0; i < ranges.length; i += MAX_READS)
+      parts.push(
+        await this.readForAgent(
+          ranges.slice(i, i + MAX_READS).map((address) => ({ action: "readRange" as const, address, reason: "" })),
+          dc,
+        ),
+      );
+    return { text: parts.join("\n\n"), scope: `the cells the actions wrote to: ${ranges.join(", ")}` };
   }
 
   /** Udfører handlingerne for ét ark (se applyAgent). `active`: arket er det, markeringen står på. */

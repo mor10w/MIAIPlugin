@@ -9,6 +9,7 @@ import {
   Link,
   MessageBar,
   MessageBarBody,
+  Spinner,
   Switch,
   Text,
   makeStyles,
@@ -18,8 +19,19 @@ import {
 import { ArrowUndo16Regular, CheckmarkCircle16Regular, ErrorCircle16Regular, Play16Filled } from "@fluentui/react-icons";
 import { ui } from "../theme";
 import { targetOf } from "../refs";
-import { checkPlan, isDestructive, parseBlocks, writesCells, type AgentAction, type AgentPlan, type DocContext, type ExportSheetRequest } from "@miai/shared";
-import type { AgentOutcome, HostAdapter, Overwrite } from "../hosts/types";
+import {
+  checkPlan,
+  isDestructive,
+  parseBlocks,
+  writesCells,
+  type AgentAction,
+  type AgentCheck,
+  type AgentPlan,
+  type CheckedStep,
+  type DocContext,
+  type ExportSheetRequest,
+} from "@miai/shared";
+import type { AgentOutcome, AgentReadBack, HostAdapter, Overwrite } from "../hosts/types";
 import { useI18n, type T } from "../i18n";
 
 const useStyles = makeStyles({
@@ -57,6 +69,7 @@ const useStyles = makeStyles({
   ok: { color: tokens.colorPaletteGreenForeground1 },
   fail: { color: tokens.colorPaletteRedForeground1 },
   bar: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: tokens.spacingHorizontalS },
+  problems: { margin: `${tokens.spacingVerticalXXS} 0 0`, paddingLeft: tokens.spacingHorizontalL },
 });
 
 const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
@@ -149,6 +162,10 @@ export function describeAction(a: AgentAction, t: T, ctx?: DocContext): string {
       return t("agentAct_tracePrecedents", { address: a.address });
     case "traceDependents":
       return t("agentAct_traceDependents", { address: a.address });
+    case "readParagraphs":
+      return t("agentAct_readParagraphs", { from: a.from, to: a.to });
+    case "readSlide":
+      return t("agentAct_readSlide", { slide: a.slide });
     case "addPivotTable":
       return t("agentAct_addPivotTable", {
         source: a.source,
@@ -201,6 +218,21 @@ const PROBLEM_HELP: Partial<Record<string, string>> = {
 
 type Phase = { kind: "review" } | { kind: "running" } | { kind: "done"; outcome: AgentOutcome; ran: number[] } | { kind: "undone" };
 
+/** Kontrollen efter planen (#104). */
+type Check = { kind: "running" } | { kind: "ok" } | { kind: "problems"; problems: string[] } | { kind: "failed"; error: string };
+
+/** Et forslag om at lade modellen rette noget: fejlbeskeden, handlingerne og hvad der skal rettes. */
+export interface AgentRetry {
+  error: string;
+  code: string;
+  /** Nogle handlinger fejlede; resten er udført. */
+  partial?: boolean;
+  /** Ingen handling kunne udføres. */
+  blocked?: boolean;
+  /** Kontrollen (#104) fandt problemer i resultatet; handlingerne er udført. */
+  check?: boolean;
+}
+
 /**
  * Agentens plan (#6): plan → bekræft → udfør. Intet ændres, før brugeren har valgt handlinger
  * og trykket Udfør. Handlinger, der ikke kan udføres (tekst findes ikke osv.), vises fravalgt
@@ -214,6 +246,7 @@ export function AgentPlanView({
   exportSheet,
   onRetry,
   onOutcome,
+  verify,
 }: {
   plan: AgentPlan;
   ctx: DocContext;
@@ -223,9 +256,14 @@ export function AgentPlanView({
   /** Eksport af et ark som .xlsx (tillæg ADR-0012); leveres kun med bridge. */
   exportSheet?: (data: ExportSheetRequest) => Promise<string>;
   /** Et script fejlede: lad modellen rette det med fejlbeskeden. */
-  onRetry?: (retry: { error: string; code: string; partial?: boolean; blocked?: boolean }) => void;
+  onRetry?: (retry: AgentRetry) => void;
   /** Planen er udført (eller fortrudt): en kort tekst til samtalens historik, så modellen kender udfaldet. */
   onOutcome?: (log: string) => void;
+  /**
+   * Kontrol efter planen (#104): lader modellen vurdere det, der er læst tilbage. Udeladt, når
+   * kontrollen er slået fra i Indstillinger.
+   */
+  verify?: (steps: CheckedStep[], readBack: AgentReadBack, signal: AbortSignal) => Promise<AgentCheck>;
 }) {
   const { t } = useI18n();
   const s = useStyles();
@@ -267,6 +305,34 @@ export function AgentPlanView({
     setMarked(false);
   };
 
+  // Kontrollen kører efter udførelsen og kan stoppes; den ændrer intet i dokumentet.
+  const [check, setCheck] = useState<Check>();
+  const checkAbort = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => checkAbort.current?.abort(), []);
+  const stopCheck = () => {
+    checkAbort.current?.abort();
+    checkAbort.current = undefined;
+    setCheck(undefined);
+  };
+  const runCheck = async (steps: CheckedStep[]) => {
+    const ac = new AbortController();
+    checkAbort.current = ac;
+    setCheck({ kind: "running" });
+    try {
+      const back = await adapter.agentReadBack!(
+        steps.filter((x) => x.ok).map((x) => x.action),
+        ctx,
+      );
+      if (ac.signal.aborted) return;
+      // Intet at læse (fx kun formatering i Excel): ingen kontrol.
+      if (!back.text.trim()) return setCheck(undefined);
+      const r = await verify!(steps, back, ac.signal);
+      if (!ac.signal.aborted) setCheck(r.ok ? { kind: "ok" } : { kind: "problems", problems: r.problems });
+    } catch (err) {
+      if (!ac.signal.aborted) setCheck({ kind: "failed", error: (err as Error).message });
+    }
+  };
+
   const execute = async () => {
     const ran = checked.flatMap((c, i) => (selected[i] && !c.problem ? [i] : []));
     setError(undefined);
@@ -279,6 +345,13 @@ export function AgentPlanView({
         { trackChanges: track, scripts, exportSheet, onUnmarked: unmarked },
       );
       setPhase({ kind: "done", outcome, ran });
+      const steps: CheckedStep[] = ran.map((i, k) => ({
+        action: checked[i].action,
+        ok: outcome.results[k].ok,
+        ...(outcome.results[k].ok ? {} : { error: [outcome.results[k].error, outcome.results[k].detail].filter(Boolean).join(": ") }),
+      }));
+      // Et script, der fejlede, er rullet tilbage: der er intet resultat at kontrollere.
+      if (verify && adapter.agentReadBack && !outcome.retry && steps.some((x) => x.ok)) void runCheck(steps);
       marks.unmark = outcome.unmark;
       setMarked(!!outcome.unmark);
       onOutcome?.(
@@ -298,6 +371,7 @@ export function AgentPlanView({
   const undo = async () => {
     if (phase.kind !== "done") return;
     setError(undefined);
+    stopCheck();
     try {
       await phase.outcome.undo();
       unmarked();
@@ -348,6 +422,11 @@ export function AgentPlanView({
         blocked: true,
       }
     : undefined;
+
+  const checkRetry: AgentRetry | undefined =
+    phase.kind === "done" && check?.kind === "problems"
+      ? { error: check.problems.map((p) => `- ${p}`).join("\n"), code: JSON.stringify(phase.ran.map((i) => checked[i].action)), check: true }
+      : undefined;
 
   const resultFor = (i: number) => (phase.kind === "done" ? phase.outcome.results[phase.ran.indexOf(i)] : undefined);
   const locked = phase.kind !== "review";
@@ -471,6 +550,11 @@ export function AgentPlanView({
                     {t("agentRetryFailed")}
                   </Button>
                 )}
+                {checkRetry && onRetry && (
+                  <Button size="small" appearance={failedRetry ? "secondary" : "primary"} onClick={() => onRetry(checkRetry)}>
+                    {t("agentCheckFix")}
+                  </Button>
+                )}
                 <Button size="small" icon={<ArrowUndo16Regular />} onClick={() => void undo()}>
                   {t("agentUndo")}
                 </Button>
@@ -482,6 +566,36 @@ export function AgentPlanView({
               </>
             )}
           </div>
+          {check && (
+            <div data-testid="agent-check" aria-live="polite">
+              {check.kind === "running" ? (
+                <div className={s.bar}>
+                  <Spinner size="extra-tiny" />
+                  <Caption1 className={s.muted}>{t("agentChecking")}</Caption1>
+                  <Button size="small" appearance="subtle" onClick={stopCheck}>
+                    {t("stop")}
+                  </Button>
+                </div>
+              ) : check.kind === "ok" ? (
+                <MessageBar intent="success">
+                  <MessageBarBody>{t("agentCheckOk")}</MessageBarBody>
+                </MessageBar>
+              ) : check.kind === "problems" ? (
+                <MessageBar intent="warning">
+                  <MessageBarBody>
+                    {t("agentCheckProblems")}
+                    <ul className={s.problems}>
+                      {check.problems.map((p, k) => (
+                        <li key={k}>{p}</li>
+                      ))}
+                    </ul>
+                  </MessageBarBody>
+                </MessageBar>
+              ) : (
+                <Caption1 className={s.muted}>{t("agentCheckFailed", { error: check.error })}</Caption1>
+              )}
+            </div>
+          )}
           {marked && <Caption1 className={s.muted}>{t("agentMarked")}</Caption1>}
           <Caption1 className={s.muted}>
             {t(

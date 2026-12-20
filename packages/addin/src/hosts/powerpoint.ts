@@ -6,7 +6,10 @@ import {
   applyEdits,
   minimalEdit,
   parseBlocks,
+  AGENT_CHECK_MAX_CHARS,
+  renderSlides,
   type AgentAction,
+  type AgentRead,
   type DesignPlan,
   diagramBounds,
   layoutDiagram,
@@ -24,6 +27,8 @@ import {
   MAX_CONTEXT_CHARS,
   truncate,
   type AgentOutcome,
+  type AgentReadBack,
+  type AgentReadResult,
   type AgentStepResult,
   type ApplyOutcome,
   type ContextOptions,
@@ -354,12 +359,35 @@ export class PowerPointAdapter implements HostAdapter {
         shapes: shapeCols[i].items.map((sh, j) => {
           const text = texts[i][j].text ?? "";
           chars += text.length;
-          return { name: sh.name, kind: this.kind(sh, texts[i][j], phs[i][j]?.type), text: chars > maxChars ? "" : text };
+          const cut = chars > maxChars;
+          // Tekst, der ikke er med, markeres (#104), så modellen ved, at den mangler, og kan læse den med readSlide.
+          return { name: sh.name, kind: this.kind(sh, texts[i][j], phs[i][j]?.type), text: cut ? "" : text, ...(cut && text ? { cut: true } : {}) };
         }),
       }));
       const layouts = [...new Set(masters.items.flatMap((m) => m.layouts.items.map((l) => l.name)))];
       return { slides: out, layouts };
     });
+  }
+
+  /**
+   * Agenten læser slides (#104): slides, hvis tekst ikke var med, får hele deres tekst i konteksten,
+   * så modellen ser den i næste runde og kan ændre den som resten. Intet ændres i præsentationen.
+   */
+  async readForAgent(reads: AgentRead[], dc: DocContext): Promise<AgentReadResult> {
+    const wanted = new Set(reads.flatMap((r) => (r.action === "readSlide" ? [r.slide] : [])));
+    if (!wanted.size || !dc.slides || !has("1.4")) return { text: "" };
+    const { slides } = await this.structure(Number.MAX_SAFE_INTEGER);
+    const full = (sl: NonNullable<DocContext["slides"]>[number], i: number) => ({
+      ...sl,
+      shapes: sl.shapes.map((sh, j) => ({ name: sh.name, kind: sh.kind, text: (slides[i]?.shapes[j]?.text ?? sh.text).slice(0, 10_000) })),
+    });
+    return { text: "", context: { ...dc, slides: dc.slides.map((sl, i) => (wanted.has(i + 1) ? full(sl, i) : sl)) } };
+  }
+
+  /** Kontrol efter planen (#104): præsentationen, som den er nu, slide for slide. */
+  async agentReadBack(_actions: AgentAction[], _dc: DocContext): Promise<AgentReadBack> {
+    const { slides, layouts } = await this.structure(AGENT_CHECK_MAX_CHARS);
+    return { text: renderSlides(slides, layouts), scope: "the whole presentation, slide by slide" };
   }
 
   /**

@@ -158,8 +158,16 @@ export interface HostAdapter {
   /**
    * Agent i flere trin (#20): læser det, agenten har bedt om (fx celler på et andet ark), uden at
    * ændre noget. Returnerer tekst til modellen. Kun værter, hvor agenten ikke ser hele dokumentet.
+   * Word og PowerPoint (#104) kan også give en udvidet kontekst: afsnit, der fortsætter det viste
+   * dokument, og slides med hele deres tekst bliver en del af det, planen kan ændre.
    */
-  readForAgent?(reads: AgentRead[], ctx: DocContext): Promise<string>;
+  readForAgent?(reads: AgentRead[], ctx: DocContext): Promise<string | AgentReadResult>;
+  /**
+   * Kontrol efter planen (#104): det, handlingerne har ændret, som det ser ud nu – afsnittene, slides
+   * eller cellerne – som tekst til modellen. Ændrer intet. Tom tekst = intet at kontrollere (fx kun
+   * formatering i Excel).
+   */
+  agentReadBack?(actions: AgentAction[], ctx: DocContext): Promise<AgentReadBack>;
   /**
    * Formelsporing (#76): de retninger, værten kan spore fra en celle – præcedenter (ExcelApi 1.12)
    * og afhængige (1.13). Tom liste eller ingen metode = værten kan ikke spore.
@@ -201,6 +209,18 @@ export interface HostAdapter {
   applyDesign?(plan: DesignPlan, opts: { replace: boolean; lang: "da" | "en" }): Promise<DesignOutcome>;
   /** Kan agentens ændringer udføres som sporede ændringer? */
   agentTracking?(): boolean;
+}
+
+/** Det, en læsning gav (#104): tekst til modellen og evt. en kontekst med mere af dokumentet. */
+export interface AgentReadResult {
+  text: string;
+  context?: DocContext;
+}
+
+/** Det, der er læst tilbage efter planen (#104): teksten og en kort beskrivelse af, hvad den dækker. */
+export interface AgentReadBack {
+  text: string;
+  scope: string;
 }
 
 /** Ca. 6-8k tokens. Større dokumenter afkortes (chunking kommer i fase 1). */

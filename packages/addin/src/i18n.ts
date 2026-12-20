@@ -320,6 +320,8 @@ const da = {
   agentAct_setFormula: "Formel i {address}: {formula}",
   agentAct_tracePrecedents: "Spor formlen i {address}",
   agentAct_traceDependents: "Find de celler, der bruger {address}",
+  agentAct_readParagraphs: "Læs afsnit {from}–{to}",
+  agentAct_readSlide: "Læs slide {slide}",
   // Udfyld efter eksempel (#103)
   fillReading: "Læser markeringen…",
   fillNoSelection:
@@ -407,6 +409,15 @@ const da = {
   agentAct_readRange: "Læs {address}",
   agentReading: "Læser {what}…",
   agentRetryFailed: "Bed modellen rette det, der fejlede",
+  agentChecking: "Kontrollerer resultatet…",
+  agentCheckOk: "Kontrol: resultatet ser ud til at svare til ønsket.",
+  agentCheckProblems: "Kontrollen fandt noget, der ikke svarer til ønsket:",
+  agentCheckFix: "Bed modellen rette det",
+  agentCheckFailed: "Kontrollen kunne ikke gennemføres: {error}",
+  agentCheckFixPrompt: "Ret det, kontrollen fandt",
+  agentVerify: "Kontrollér agentens resultat",
+  agentVerifyHint:
+    "Efter en plan læser MIAI det ændrede tilbage, og modellen vurderer, om det svarer til ønsket. Koster et ekstra kald – slå det fra, hvis modellen er langsom. Kontrollen ændrer intet.",
   agentRetryFailedPrompt: "Ret de handlinger, der fejlede.",
   agentAct_renameSheet: "Omdøb arket “{sheet}” til “{name}”",
   "agentProblem_bad-sheet": "Arket findes ikke (eller navnet er optaget)",
@@ -1002,6 +1013,8 @@ const en: Dict = {
   agentAct_setFormula: "Formula in {address}: {formula}",
   agentAct_tracePrecedents: "Trace the formula in {address}",
   agentAct_traceDependents: "Find the cells that use {address}",
+  agentAct_readParagraphs: "Read paragraphs {from}–{to}",
+  agentAct_readSlide: "Read slide {slide}",
   // Fill by example (#103)
   fillReading: "Reading the selection…",
   fillNoSelection:
@@ -1089,6 +1102,15 @@ const en: Dict = {
   agentAct_readRange: "Read {address}",
   agentReading: "Reading {what}…",
   agentRetryFailed: "Ask the model to fix what failed",
+  agentChecking: "Checking the result…",
+  agentCheckOk: "Check: the result looks like what you asked for.",
+  agentCheckProblems: "The check found something that does not match the request:",
+  agentCheckFix: "Ask the model to fix it",
+  agentCheckFailed: "The check could not be completed: {error}",
+  agentCheckFixPrompt: "Fix what the check found",
+  agentVerify: "Check the agent's result",
+  agentVerifyHint:
+    "After a plan, MIAI reads back what changed and the model judges whether it matches the request. Costs one extra call – turn it off if the model is slow. The check changes nothing.",
   agentRetryFailedPrompt: "Fix the actions that failed.",
   agentAct_renameSheet: "Rename the sheet “{sheet}” to “{name}”",
   "agentProblem_bad-sheet": "The sheet does not exist (or the name is taken)",
