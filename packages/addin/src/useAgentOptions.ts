@@ -8,14 +8,17 @@ import { useBackend } from "./backend";
  * kræver desuden bridgen, som er den eneste, der kan skrive filer. `refreshKey` genindlæser dem
  * (fx når brugeren vælger en anden opgave eller sender en ny besked).
  */
-export function useAgentOptions(refreshKey?: unknown): { scripts: boolean; exportSheet?: (data: ExportSheetRequest) => Promise<string> } {
+export function useAgentOptions(refreshKey?: unknown): { scripts: boolean; exportSheet?: (data: ExportSheetRequest) => Promise<string>; verify: boolean } {
   const api = useBackend();
   const [scripts, setScripts] = useState(false);
+  // Kontrol efter planen (#104): til som standard; gælder først, når indstillingerne er læst.
+  const [verify, setVerify] = useState(false);
   const [exportSheet, setExportSheet] = useState<((data: ExportSheetRequest) => Promise<string>) | undefined>();
   useEffect(() => {
     api.settings().then(
       (v) => {
         setScripts(agentScriptsAllowed(v.settings, v.policy));
+        setVerify(v.settings.agentVerify !== false);
         setExportSheet(
           api.mode === "bridge" && agentExportAllowed(v.settings, v.policy)
             ? () =>
@@ -27,8 +30,9 @@ export function useAgentOptions(refreshKey?: unknown): { scripts: boolean; expor
       () => {
         setScripts(false);
         setExportSheet(undefined);
+        setVerify(false);
       },
     );
   }, [api, refreshKey]);
-  return { scripts, exportSheet };
+  return { scripts, exportSheet, verify };
 }

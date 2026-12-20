@@ -5,9 +5,12 @@ import { locateParagraph, type DocRef } from "../refs";
 import {
   minimalEdit,
   occurrences,
+  AGENT_CHECK_MAX_CHARS,
   paragraphMark,
   parseBlocks,
+  renderParagraphs,
   type AgentAction,
+  type AgentRead,
   type ApplyMode,
   type DiagramResult,
   type DocContext,
@@ -23,6 +26,8 @@ import {
   truncate,
   type AgentOptions,
   type AgentOutcome,
+  type AgentReadBack,
+  type AgentReadResult,
   type AgentStepResult,
   type ApplyOutcome,
   type ContextOptions,
@@ -100,7 +105,10 @@ export class WordAdapter implements HostAdapter {
       this.range = target;
       const plain: DocContext = { host: "word", ...truncate(text, opts.maxChars), isWholeDocument };
       if (!has("1.3")) return plain;
-      if (opts.structure) return { ...plain, paragraphs: (await this.structure(ctx, target, opts.maxChars)).paragraphs };
+      if (opts.structure) {
+        const s = await this.structure(ctx, target, opts.maxChars);
+        return { ...plain, paragraphs: s.paragraphs, ...(await this.location(ctx, isWholeDocument, s)) };
+      }
       // Chatten (#77) kan henvise til afsnit, når hele dokumentet er konteksten (for en markering giver
       // Word de hele afsnit, også den tekst, der ikke er markeret).
       if (!opts.numbered || !isWholeDocument) return plain;
@@ -124,7 +132,7 @@ export class WordAdapter implements HostAdapter {
     target: Word.Range,
     maxChars = MAX_CONTEXT_CHARS,
     marks = false,
-  ): Promise<{ paragraphs: NonNullable<DocContext["paragraphs"]>; cut: boolean; chars: number }> {
+  ): Promise<{ paragraphs: NonNullable<DocContext["paragraphs"]>; cut: boolean; chars: number; total: number }> {
     const paras = target.paragraphs;
     paras.load("items/text,items/style,items/styleBuiltIn,items/isListItem,items/tableNestingLevel");
     await ctx.sync();
@@ -155,7 +163,77 @@ export class WordAdapter implements HostAdapter {
       });
       return true;
     });
-    return { paragraphs: out, cut, chars };
+    return { paragraphs: out, cut, chars, total: paras.items.length };
+  }
+
+  /**
+   * Agenten (#104): hvor mange afsnit dokumentet har, og hvilket afsnit markeringen begynder ved, så
+   * modellen ved, hvad den ikke ser, og kan læse det med readParagraphs. Markeringens afsnit findes
+   * ved at sammenligne teksten med dokumentets afsnit; står de samme afsnit flere steder, bruges det
+   * første. Kan det ikke bestemmes, udelades det.
+   */
+  private async location(
+    ctx: Word.RequestContext,
+    whole: boolean,
+    s: { paragraphs: NonNullable<DocContext["paragraphs"]>; total: number },
+  ): Promise<Pick<DocContext, "docParagraphs" | "firstParagraph">> {
+    if (whole) return { docParagraphs: s.total, firstParagraph: 1 };
+    try {
+      const all = ctx.document.body.getRange("Whole").paragraphs;
+      all.load("items/text");
+      await ctx.sync();
+      const texts = all.items.map((p) => p.text);
+      const sel = s.paragraphs.map((p) => p.text);
+      if (!sel.length || texts.length > MAX_PARAGRAPHS) return {};
+      for (let i = 0; i + sel.length <= texts.length; i++)
+        if (sel.every((t, k) => texts[i + k] === t)) return { docParagraphs: texts.length, firstParagraph: i + 1 };
+      return { docParagraphs: texts.length };
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * Agenten læser afsnit (#104), uden at noget ændres. Er hele dokumentet konteksten, og fortsætter
+   * afsnittene dem, modellen ser, bliver de en del af konteksten og kan ændres som de andre. Ellers
+   * (afsnit uden for markeringen) får modellen dem som tekst med dokumentets numre, kun til orientering.
+   */
+  async readForAgent(reads: AgentRead[], dc: DocContext): Promise<AgentReadResult> {
+    return Word.run(async (ctx) => {
+      const all = (await this.structure(ctx, ctx.document.body.getRange("Whole"), Number.MAX_SAFE_INTEGER)).paragraphs;
+      let context = dc;
+      const parts: string[] = [];
+      for (const r of reads) {
+        if (r.action !== "readParagraphs") continue;
+        const to = Math.min(r.to, all.length);
+        if (r.from > to) {
+          parts.push(`Paragraphs ${r.from}–${r.to}: the document has only ${all.length} paragraphs.`);
+          continue;
+        }
+        const shown = context.paragraphs?.length ?? 0;
+        if (context.isWholeDocument && context.paragraphs) {
+          if (to <= shown) continue;
+          if (r.from <= shown + 1) {
+            context = { ...context, paragraphs: [...context.paragraphs, ...all.slice(shown, to)] };
+            continue;
+          }
+        }
+        parts.push(`Document paragraphs ${r.from}–${to}:\n${renderParagraphs(all.slice(r.from - 1, to), r.from, "#")}`);
+      }
+      return { text: parts.join("\n\n"), context };
+    });
+  }
+
+  /** Kontrol efter planen (#104): markeringens eller dokumentets afsnit, som de er nu. */
+  async agentReadBack(_actions: AgentAction[], dc: DocContext): Promise<AgentReadBack> {
+    return this.run(async (ctx, range) => {
+      const scope = dc.isWholeDocument ? ctx.document.body.getRange("Whole") : range;
+      const s = await this.structure(ctx, scope, AGENT_CHECK_MAX_CHARS);
+      return {
+        text: renderParagraphs(s.paragraphs) + (s.cut ? "\n[… the rest is not shown]" : ""),
+        scope: dc.isWholeDocument ? "the whole document as numbered paragraphs" : "the selection as numbered paragraphs",
+      };
+    });
   }
 
   private run<T>(fn: (ctx: Word.RequestContext, range: Word.Range) => Promise<T>): Promise<T> {

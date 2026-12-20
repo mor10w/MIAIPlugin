@@ -639,6 +639,14 @@ export function SettingsTab({
               </Button>
               {historyCleared && <Caption1 role="status">{t("chatHistoryCleared")}</Caption1>}
             </div>
+            {/* Kontrol efter agentens plan (#104): til som standard; koster et ekstra kald. */}
+            <Field hint={t("agentVerifyHint")}>
+              <Switch
+                label={t("agentVerify")}
+                checked={settings.agentVerify !== false}
+                onChange={(_, d) => setSettings({ ...settings, agentVerify: d.checked })}
+              />
+            </Field>
             {/* Kodetilstand (ADR-0017): fra som standard, kan forbydes af politikken. */}
             <Field hint={policy.agentScripts === false ? t("agentScriptsForbidden") : t("agentScriptsHint")}>
               <Switch

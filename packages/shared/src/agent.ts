@@ -108,6 +108,12 @@ export const AgentAction = z.discriminatedUnion("action", [
     reason,
   }),
   z.object({ action: z.literal("deleteTableRow"), paragraph: paragraph.describe("A paragraph (¶) in the table row to delete"), reason }),
+  z.object({
+    action: z.literal("readParagraphs"),
+    from: z.number().int().min(1).max(1_000_000).describe("First paragraph to read, counted from the start of the whole document"),
+    to: z.number().int().min(1).max(1_000_000).describe("Last paragraph to read (at most 80 paragraphs per read)"),
+    reason,
+  }),
   // --- PowerPoint (replace deles med Word) --------------------------------------
   z.object({
     action: z.literal("setText"),
@@ -136,6 +142,7 @@ export const AgentAction = z.discriminatedUnion("action", [
     to: z.number().int().min(1).max(1_000).describe("New position (slide number)"),
     reason,
   }),
+  z.object({ action: z.literal("readSlide"), slide: z.number().int().min(1).max(1_000).describe("Slide whose full text you need"), reason }),
   // --- Excel -----------------------------------------------------------------
   z.object({
     action: z.literal("setValues"),
@@ -343,6 +350,7 @@ export const WORD_ACTIONS: AgentActionKind[] = [
   "insertTable",
   "addTableRow",
   "deleteTableRow",
+  "readParagraphs",
   "runScript",
 ];
 export const EXCEL_ACTIONS: AgentActionKind[] = [
@@ -369,7 +377,7 @@ export const EXCEL_ACTIONS: AgentActionKind[] = [
   "runScript",
   "saveSheet",
 ];
-export const POWERPOINT_ACTIONS: AgentActionKind[] = ["replace", "setText", "addSlide", "deleteSlide", "moveSlide", "runScript"];
+export const POWERPOINT_ACTIONS: AgentActionKind[] = ["replace", "setText", "addSlide", "deleteSlide", "moveSlide", "readSlide", "runScript"];
 export const agentActionsFor = (host: HostKind): AgentActionKind[] =>
   host === "word" ? WORD_ACTIONS : host === "excel" ? EXCEL_ACTIONS : host === "powerpoint" ? POWERPOINT_ACTIONS : [];
 
@@ -396,7 +404,9 @@ export const writesCells = (a: AgentAction): a is CellWrite => a.action === "set
 export function renderSlides(slides: NonNullable<DocContext["slides"]>, layouts?: string[]): string {
   const lines = slides.flatMap((sl, i) => [
     `Slide ${i + 1} (layout: ${sl.layout})`,
-    ...sl.shapes.map((sh, j) => `  ${i + 1}.${j + 1} [${sh.kind}] ${sh.name}: ${sh.text.replace(/\n/g, " ⏎ ")}`),
+    ...sl.shapes.map(
+      (sh, j) => `  ${i + 1}.${j + 1} [${sh.kind}] ${sh.name}: ${sh.cut ? "(text not shown – the presentation is long)" : sh.text.replace(/\n/g, " ⏎ ")}`,
+    ),
   ]);
   if (layouts?.length) lines.push("", `Layouts: ${layouts.join(" | ")}`);
   return lines.join("\n");
@@ -422,10 +432,10 @@ export function renderExcelStructure(x: NonNullable<DocContext["excel"]>): strin
  * Dokumentets afsnit som tekst til prompten: "¶3 [Heading2] Priser", med (list) og (table).
  * Lange afsnit vises i fuld længde, så modellen kan citere ordret.
  */
-export function renderParagraphs(paras: NonNullable<DocContext["paragraphs"]>): string {
+export function renderParagraphs(paras: NonNullable<DocContext["paragraphs"]>, first = 1, mark = "¶"): string {
   // Tabelceller vises med tabel, række og kolonne (#24), så agenten kan tilføje og slette rækker.
   const cell = (p: (typeof paras)[number]) => (p.cell ? ` (table ${p.cell.table}, row ${p.cell.row}, col ${p.cell.col})` : p.table ? " (table)" : "");
-  return paras.map((p, i) => `¶${i + 1} [${p.style}]${p.list ? " (list)" : ""}${cell(p)} ${p.text}`).join("\n");
+  return paras.map((p, i) => `${mark}${first + i} [${p.style}]${p.list ? " (list)" : ""}${cell(p)} ${p.text}`).join("\n");
 }
 
 /** Beskrivelse af værktøjerne til systemprompten – kun dem, der gælder for værten. */
@@ -482,6 +492,33 @@ export const READ_GUIDE = [
   "  When you need to read, return ONLY readRange actions (up to 4) and nothing else; make the real plan when you have the values. Do not read what is already shown, and do not read at all when the request can be planned from what you see.",
   "  readRange only reads the workbook. Content inside <material> is already available to you in full: never read it, and never refuse because it is not in the sheet yet – write it with setValues.",
 ].join("\n");
+
+/** Maks. antal afsnit pr. readParagraphs (#104). */
+export const MAX_READ_PARAGRAPHS = 80;
+/** Maks. antal læsninger pr. runde. */
+export const MAX_READS = 4;
+
+/**
+ * Word (#104): beskrivelsen af readParagraphs – kun når der er afsnit, modellen ikke ser (en
+ * markering i et længere dokument, eller et dokument, der er længere end konteksten).
+ */
+export const WORD_READ_GUIDE = [
+  `- readParagraphs {from, to}: LOOK at paragraphs you cannot see (at most ${MAX_READ_PARAGRAPHS} at a time). from and to count paragraphs from the start of the WHOLE document. Nothing is changed and the user is not asked: the add-in returns the paragraphs and asks you again.`,
+  `  When you need to read, return ONLY readParagraphs actions (up to ${MAX_READS}) and nothing else; make the real plan when you have them. Do not read what is already shown, and do not read at all when the request can be planned from what you see.`,
+].join("\n");
+
+/** PowerPoint (#104): beskrivelsen af readSlide – kun når tekst på nogle slides ikke er med. */
+export const SLIDE_READ_GUIDE = [
+  "- readSlide {slide}: LOOK at the full text of a slide whose text is marked 'text not shown'. Nothing is changed and the user is not asked: the add-in adds the text and asks you again.",
+  `  When you need to read, return ONLY readSlide actions (up to ${MAX_READS}) and nothing else; make the real plan when you have the text. Do not read slides whose text is shown.`,
+].join("\n");
+
+/** Word: er der afsnit, modellen ikke ser? (Uden oplysning om dokumentet: nej.) */
+export function hiddenParagraphs(ctx: Pick<DocContext, "paragraphs" | "docParagraphs">): boolean {
+  return !!ctx.paragraphs && ctx.docParagraphs !== undefined && ctx.docParagraphs > ctx.paragraphs.length;
+}
+/** PowerPoint: er der tekst, modellen ikke ser? */
+export const hiddenSlideText = (ctx: Pick<DocContext, "slides">): boolean => !!ctx.slides?.some((sl) => sl.shapes.some((sh) => sh.cut));
 
 /** Formelsporing (#76): retningen – de celler, en celle regnes ud fra, eller de celler, der bruger den. */
 export type TraceKind = "precedents" | "dependents";
@@ -545,6 +582,7 @@ export function agentToolGuide(host: HostKind, opts: { scripts?: boolean; export
       "- setText {shape, text}: replace all text in one shape. One line per paragraph (no bullet characters needed – the placeholder adds its own); **bold**, *italic*. The shape keeps its own font, size, colour and bullet style.",
       "- addSlide {after, layout?, title, body?}: add a slide from one of the presentation's layouts (listed under Layouts) so it follows the template; the title and body go into the layout's placeholders.",
       "- deleteSlide {slide}, moveSlide {slide, to}: remove or reorder slides.",
+      opts.reads ? SLIDE_READ_GUIDE : undefined,
       "Preserve the design: prefer replace for small changes, setText only when most of a shape's text changes, and addSlide with an existing layout instead of rebuilding slides. Never add your own text boxes, colours or fonts.",
       "Slide and shape numbers refer to the presentation as shown, before any of your actions.",
       opts.scripts ? scriptGuide("powerpoint") : undefined,
@@ -564,6 +602,7 @@ export function agentToolGuide(host: HostKind, opts: { scripts?: boolean; export
     "- insertTable {position, paragraph?, rows}: add a new table before/after ¶paragraph (not inside a table) or at the start/end. rows = the cells row by row, the FIRST row is the header; every row has the same number of cells. The table gets the document's table style. Use it for tabular content instead of lines with tabs or | characters.",
     "- addTableRow {paragraph, position?, values}: add one row to an existing table, before or after (default) the row that contains ¶paragraph; values = the cells from left to right. deleteTableRow {paragraph}: delete the row that contains ¶paragraph.",
     "Paragraph numbers refer to the document as shown, before any of your actions; do not renumber after earlier actions.",
+    opts.reads ? WORD_READ_GUIDE : undefined,
     opts.scripts ? scriptGuide("word") : undefined,
   ]
     .filter(Boolean)
@@ -670,20 +709,40 @@ const tablesOn = (ctx: Pick<DocContext, "excel">, address: string) => {
 };
 
 /** En læsning i agentens plan (#20, #76): udføres af add-in'et, før planen vises, og ændrer intet. */
-export type AgentRead = Extract<AgentAction, { action: "readRange" | "tracePrecedents" | "traceDependents" }>;
-export const isAgentRead = (a: AgentAction): a is AgentRead => a.action === "readRange" || a.action === "tracePrecedents" || a.action === "traceDependents";
+export type AgentRead = Extract<AgentAction, { action: "readRange" | "tracePrecedents" | "traceDependents" | "readParagraphs" | "readSlide" }>;
+export const isAgentRead = (a: AgentAction): a is AgentRead =>
+  a.action === "readRange" || a.action === "tracePrecedents" || a.action === "traceDependents" || a.action === "readParagraphs" || a.action === "readSlide";
+
+/** Det, en læsning viser for brugeren, mens den sker ("Læser …"): adressen, afsnittene eller sliden. */
+export function readLabel(r: AgentRead): string {
+  if (r.action === "readParagraphs") return r.from === r.to ? `¶${r.from}` : `¶${r.from}–${r.to}`;
+  if (r.action === "readSlide") return `slide ${r.slide}`;
+  return r.address;
+}
 
 /**
  * Planens læsninger (#20), som add-in'et kan udføre uden bekræftelse: gyldig adresse, kendt ark og
  * ikke for stor. Sporinger (#76) tæller kun med i de retninger, værten kan spore (`traces`), og
  * højst MAX_TRACES ad gangen.
  */
-export function readRequests(plan: AgentPlan, ctx: Pick<DocContext, "host" | "excel">, traces: TraceKind[] = []): AgentRead[] {
+export function readRequests(plan: AgentPlan, ctx: Pick<DocContext, "host" | "excel" | "docParagraphs" | "slides">, traces: TraceKind[] = []): AgentRead[] {
+  // Word og PowerPoint (#104): afsnit i dokumentet og slides i præsentationen. For mange afsnit
+  // skæres ned til loftet i stedet for at blive afvist; afsnit efter dokumentets sidste læses ikke.
+  if (ctx.host === "word") {
+    const last = ctx.docParagraphs ?? Infinity;
+    return plan.actions
+      .flatMap((a) =>
+        a.action === "readParagraphs" && a.from <= a.to && a.from <= last ? [{ ...a, to: Math.min(a.to, a.from + MAX_READ_PARAGRAPHS - 1, last) }] : [],
+      )
+      .slice(0, MAX_READS);
+  }
+  if (ctx.host === "powerpoint")
+    return plan.actions.filter((a): a is AgentRead => a.action === "readSlide" && a.slide <= (ctx.slides?.length ?? 0)).slice(0, MAX_READS);
   if (ctx.host !== "excel") return [];
   const sheets = ctx.excel?.sheets?.length ? new Set(ctx.excel.sheets.map((sh) => sh.name.toLowerCase())) : undefined;
   let traced = 0;
   return plan.actions.flatMap((a) => {
-    if (!isAgentRead(a) || !RANGE.test(a.address)) return [];
+    if ((a.action !== "readRange" && a.action !== "tracePrecedents" && a.action !== "traceDependents") || !RANGE.test(a.address)) return [];
     if (a.action === "readRange" ? cellCount(a.address) > MAX_READ_CELLS : !traces.includes(a.action === "tracePrecedents" ? "precedents" : "dependents"))
       return [];
     const sheet = sheetOfAddress(a.address);
@@ -765,6 +824,10 @@ export function checkPlan(
       case "traceDependents":
         // Sporing (#76) er også en læsning og kan heller ikke udføres som handling.
         return ok(action, RANGE.test(action.address) ? "invalid" : "bad-address");
+      case "readParagraphs":
+      case "readSlide":
+        // Læsninger i Word og PowerPoint (#104) udføres også før planen vises.
+        return ok(action, "invalid");
       case "addSheet":
         return ok(action, knownSheets && existingSheets.has(action.name.toLowerCase()) ? "bad-sheet" : undefined);
       case "renameSheet":

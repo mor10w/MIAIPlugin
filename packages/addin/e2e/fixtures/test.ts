@@ -47,10 +47,11 @@ export interface Taskpane {
 type Open = (opts: TaskpaneOptions) => Promise<Taskpane>;
 
 /**
- * Forvarmning (#102) er slået fra i testene, medmindre en test selv slår den til: ellers ville
- * hvert panel sende et ekstra kald til mock-modellen ved åbning, og testene tæller dens kald.
+ * Indstillinger, der ellers ville give ekstra modelkald i alle tests, så testene kan tælle kaldene:
+ * forvarmning ved åbning (#102) og kontrollen efter agentens plan (#104). Tests, der afprøver dem,
+ * slår dem til selv, fx med `settings: { agentVerify: true }`.
  */
-const QUIET = { preload: "off" };
+const QUIET = { preload: "off", agentVerify: false };
 
 /**
  * `open` starter mock-model og hosting (direkte eller rigtig bridge), indlæser task pane med
