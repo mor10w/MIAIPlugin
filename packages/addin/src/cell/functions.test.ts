@@ -87,6 +87,19 @@ describe("=MIAI.ASK()", () => {
     expect(f.calls).toHaveLength(3);
   });
 
+  it("ændrede faste instruktioner for Excel (#78) giver en ny forespørgsel; en anden værts gør ikke", async () => {
+    const cache = new CellCache(memory());
+    const ask = async (instructions: Partial<Settings["instructions"]>) => {
+      const b = fakeBackend({ instructions: { ...defaultSettings().instructions, ...instructions } });
+      await createCellRuntime(b.backend, cache).ask("p", [["x"]], null, null);
+      return b.calls.length;
+    };
+    expect(await ask({})).toBe(1);
+    expect(await ask({ word: "Skriv kort." })).toBe(0); // svaret fra cachen
+    expect(await ask({ excel: "Svar på engelsk." })).toBe(1);
+    expect(await ask({ excel: "Svar på engelsk." })).toBe(0);
+  });
+
   it("tal returneres som tal, postnumre og formler som tekst, og kodehegn fjernes", async () => {
     const answer = async (text: string) => {
       f.state.reply = () => [{ type: "delta", text }, { type: "done" }];
@@ -189,6 +202,35 @@ describe("funktionen hænger aldrig uden forklaring", () => {
     const later = new Promise<Backend>((ok) => setTimeout(() => ok(f.backend), 20));
     const rt2 = createCellRuntime(later, new CellCache(memory()), 2_000);
     expect(await rt2.ask("p", [["x"]], true, null)).toBe("svar på x");
+  });
+});
+
+describe("selvtesten til forbindelsestjekket (#101)", () => {
+  it("går gennem den faste testopgave og køen, men uden om cachen", async () => {
+    f.state.reply = () => [{ type: "meta", model: "qwen3:4b", endpoint: "ollama" }, { type: "delta", text: "OK" }, { type: "done" }];
+    expect(await rt.selfTest("qwen3:4b")).toMatchObject({ text: "OK", model: "qwen3:4b" });
+    expect(f.calls[0]).toMatchObject({ id: "connection-test", req: { context: { host: "excel", text: "" }, model: "qwen3:4b" } });
+    // Kører igen hver gang og fylder intet i cachen, som cellerne deler.
+    await rt.selfTest("qwen3:4b");
+    expect(f.calls).toHaveLength(2);
+    expect(rt.cacheSize).toBe(0);
+  });
+
+  it("fejler med den fejl, en celle ville vise", async () => {
+    f.state.reply = () => [{ type: "error", message: "connect ECONNREFUSED", code: "UPSTREAM_UNREACHABLE" }];
+    await expect(rt.selfTest()).rejects.toMatchObject({ kind: "na", message: "MIAI kan ikke nå modellen" });
+  });
+
+  it("kan afbrydes, og bliver MIAI aldrig klar, kommer forklaringen i stedet for en hængende test", async () => {
+    f.state.reply = () => new Promise<never>(() => {});
+    const ctrl = new AbortController();
+    const pending = rt.selfTest(undefined, ctrl.signal);
+    await vi.waitFor(() => expect(f.calls).toHaveLength(1));
+    ctrl.abort();
+    await expect(pending).rejects.toMatchObject({ kind: "na", message: "Stoppet" });
+
+    const never = createCellRuntime(new Promise<never>(() => {}), new CellCache(memory()), 20);
+    await expect(never.selfTest()).rejects.toMatchObject({ kind: "na", message: expect.stringContaining("MIAI svarer ikke") });
   });
 });
 

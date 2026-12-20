@@ -14,7 +14,10 @@ import {
 } from "@fluentui/react-icons";
 import {
   attachmentsText,
-  chartMaterial,
+  chatMaterial,
+  answerHasData,
+  hasMarkdownTable,
+  citableParagraphs,
   MAX_ATTACHMENTS,
   type AgentPlan,
   type ApplyMode,
@@ -36,12 +39,13 @@ import { ApplyBar } from "./ApplyBar";
 import { EmptyState, TextSkeleton, useKitStyles } from "./kit";
 import { Markdown } from "./Markdown";
 import { SourceList } from "./SourceList";
-import { looksLikeEditRequest } from "../editIntent";
+import { looksLikeEditRequest, looksLikeLookup } from "../editIntent";
 import { useAgentOptions } from "../useAgentOptions";
 import { planWithReads } from "../agentRun";
 import { ACCEPT, AttachmentError, IMAGE_TYPES, toAttachment } from "../attach";
 import { ui } from "../theme";
-import { useDocRefs } from "../useDocRefs";
+import { paragraphRefs, useDocRefs } from "../useDocRefs";
+import { withoutParagraphMarks } from "../refs";
 import { AgentPlanView } from "./AgentPlanView";
 
 /** Chat → agent: brugerens ønske og chatsvaret, som agenten skal bruge som indhold. */
@@ -147,6 +151,11 @@ type Message = ChatMessage & {
   attachments?: Attachment[];
   /** Hentet fra en tidligere samtale om dokumentet (#26): svaret var en plan, som ikke længere kan udføres herfra. */
   planned?: boolean;
+  /**
+   * Word (#77): dokumentets afsnit, som modellen så dem – det, svarets henvisninger ([¶12]) peger på.
+   * Gemmes ikke med samtalen (det er dokumentets indhold), så svar fra en tidligere samtale har ingen links.
+   */
+  paragraphs?: DocContext["paragraphs"];
 };
 
 /**
@@ -216,10 +225,13 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
   // Samtalen huskes pr. dokument (#26), når det er slået til, og dokumentet har en adresse.
   const docKey = useMemo(() => documentKey(documentUrl()), []);
   const [remember, setRemember] = useState(false);
+  /** Kan chatten søge på nettet? Kun med bridgen, når brugeren har slået det til, og politikken tillader det. */
+  const [canSearch, setCanSearch] = useState(false);
   const loaded = useRef(false);
   useEffect(() => {
     api.settings().then(
       (v) => {
+        setCanSearch(api.mode === "bridge" && v.settings.webSearch && v.policy.webSearch);
         const on = v.settings.chatHistory !== false;
         setRemember(on);
         if (on && !loaded.current) {
@@ -270,7 +282,7 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
   const agentOpts = useAgentOptions(`${messages.length}:${shown}`);
   /** Sidst sendte kontekst – vises i footeren, så brugeren ser hvad modellen har set. */
   const [lastCtx, setLastCtx] = useState<DocContext | null>(null);
-  // Henvisninger til celler og slides i svarene kan klikkes (#22).
+  // Henvisninger til celler og slides i svarene kan klikkes (#22); afsnit i Word følger det enkelte svar (#77).
   const docRefs = useDocRefs(adapter, lastCtx);
   // Søgning i egne mapper (F15): kun når bridgen har et aktivt vidensindeks.
   const [knowledgeOn, setKnowledgeOn] = useState(false);
@@ -389,9 +401,18 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       }
       setMessages((m) => [...m, { role: "assistant", content: plan.summary, model: final.model, plan, planCtx: ctx }]);
     };
-    if (canAct && act && (opts.plan || looksLikeEditRequest(prompt))) return makePlan(extra);
+    // Et ønske, der kræver et opslag på nettet ("slå kurserne op og sæt dem i arket"), går til chatten
+    // først: agenten kan ikke søge. Svaret har så tallene, og knapperne under det tager dem videre.
+    const lookup = canSearch && looksLikeLookup(prompt);
+    if (canAct && act && (opts.plan || (looksLikeEditRequest(prompt) && !lookup))) {
+      // "Formatér det" lige efter et svar med en tabel: tabellen er det, der skal i arket, så den går
+      // med som materiale – ikke kun som historik, som en lille model let overser.
+      const prev = messages.at(-1);
+      const data = !opts.plan && !extra.material && prev?.role === "assistant" && !prev.plan && answerHasData(prev.content) ? prev.content : undefined;
+      return makePlan(data ? { ...extra, material: chatMaterial([data]).slice(0, 3_900) } : extra);
+    }
     const ctx = useContext
-      ? await adapter.getContext({ wholeDocumentFallback: true, overview: "stats" }).catch(() => ctxRef.current)
+      ? await adapter.getContext({ wholeDocumentFallback: true, overview: "stats", numbered: true }).catch(() => ctxRef.current)
       : { host: adapter.host, text: "", isWholeDocument: false };
     ctxRef.current = ctx;
     setLastCtx(useContext ? ctx : null);
@@ -403,15 +424,26 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
     const answer = withoutFakePlan(final.text);
     if (answer.faked && canAct && act) return makePlan({});
     const content = answer.faked ? [answer.text, t("chatFakePlan")].filter(Boolean).join("\n\n") : final.text;
-    setMessages((m) => [...m, { role: "assistant", content, model: final.model, sources: final.sources }]);
+    const paragraphs = citableParagraphs(ctx);
+    setMessages((m) => [...m, { role: "assistant", content, model: final.model, sources: final.sources, ...(paragraphs ? { paragraphs } : {}) }]);
   };
 
   const modes: ApplyMode[] = (["insertAfter", "replace", "comment"] as ApplyMode[]).filter((m) => adapter.supports(m));
   // "Indsæt som billede" kun når svaret faktisk indeholder en ```mermaid- eller ```svg-figur.
   // Et diagram, mermaid ikke kan tegne, kan heller ikke indsættes – så vises knappen ikke.
   const [diagramErrors, setDiagramErrors] = useState<Record<number, string>>({});
+  // I Excel skrives en tabel i svaret i cellerne – "Skriv i celler" er så det naturlige valg.
   const modesFor = (content: string, i: number): ApplyMode[] =>
-    adapter.supports("image") && extractGraphic(content) && !diagramErrors[i] ? ["image", ...modes] : modes;
+    adapter.supports("image") && extractGraphic(content) && !diagramErrors[i]
+      ? ["image", ...modes]
+      : adapter.host === "excel" && adapter.supports("cells") && hasMarkdownTable(content)
+        ? ["cells", ...modes.filter((x) => x !== "cells")]
+        : modes;
+  /** Chattens svar til og med svar nr. i – agenten får det seneste med tal, også når det står længere oppe. */
+  const answersUpTo = (i: number) => messages.slice(0, i + 1).flatMap((m) => (m.role === "assistant" && !m.plan ? [m.content] : []));
+  /** Hvilket forslag om agenten, svaret giver anledning til i Excel: et diagram, en tabel eller ingen særlig. */
+  const excelOffer = (content: string) =>
+    adapter.host !== "excel" ? undefined : drawsChart(content) ? "chart" : hasMarkdownTable(content) ? "table" : undefined;
   const lastAssistant = messages.map((m) => m.role).lastIndexOf("assistant");
 
   const suggestions =
@@ -483,7 +515,7 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
               ) : (
                 <Markdown
                   text={m.content}
-                  refs={docRefs}
+                  refs={docRefs ?? paragraphRefs(adapter, m.paragraphs, (n) => t("refParagraph", { n }))}
                   onDiagramError={(err) =>
                     setDiagramErrors((d) => {
                       if ((d[i] ?? null) === err) return d;
@@ -517,37 +549,34 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
                     label={t("applyLabel")}
                     modes={modesFor(m.content, i)}
                     apply={(mode) => {
-                      return mode === "image" ? adapter.applyImage!(m.content, ctxRef.current) : adapter.applyText(m.content, "markdown", mode, ctxRef.current);
+                      // Afsnitsmarkører (#77) er henvisninger i samtalen, ikke tekst til dokumentet.
+                      const text = m.paragraphs ? withoutParagraphMarks(m.content) : m.content;
+                      return mode === "image" ? adapter.applyImage!(m.content, ctxRef.current) : adapter.applyText(text, "markdown", mode, ctxRef.current);
                     }}
                     copyText={m.content}
                   />
-                  {onUseAgent &&
-                    canAct &&
-                    lastUserPrompt &&
-                    (looksLikeEditRequest(lastUserPrompt) || refersToAgent(m.content) || (adapter.host === "excel" && drawsChart(m.content))) && (
-                      <div className={s.agentSuggest}>
-                        <span>
-                          <Text weight="semibold">{t(adapter.host === "excel" && drawsChart(m.content) ? "chartSuggestTitle" : "agentSuggestTitle")}</Text>
-                          <br />
-                          <Caption1 className={s.muted}>
-                            {t(adapter.host === "excel" && drawsChart(m.content) ? "chartSuggestText" : "agentSuggestText")}
-                          </Caption1>
-                        </span>
-                        <Button
-                          size="small"
-                          appearance="primary"
-                          icon={<Flash20Regular />}
-                          // Må chatten ændre dokumentet, laves planen her i samtalen; ellers på fanen Handlinger.
-                          onClick={() =>
-                            act
-                              ? void send(lastUserPrompt, { plan: true, echo: false, extra: { material: chartMaterial(m.content).slice(0, 3_900) } })
-                              : onUseAgent({ prompt: lastUserPrompt, material: chartMaterial(m.content) })
-                          }
-                        >
-                          {t("agentSuggestCta")}
-                        </Button>
-                      </div>
-                    )}
+                  {onUseAgent && canAct && lastUserPrompt && (looksLikeEditRequest(lastUserPrompt) || refersToAgent(m.content) || excelOffer(m.content)) && (
+                    <div className={s.agentSuggest}>
+                      <span>
+                        <Text weight="semibold">{t(`${excelOffer(m.content) ?? "agent"}SuggestTitle` as const)}</Text>
+                        <br />
+                        <Caption1 className={s.muted}>{t(`${excelOffer(m.content) ?? "agent"}SuggestText` as const)}</Caption1>
+                      </span>
+                      <Button
+                        size="small"
+                        appearance="primary"
+                        icon={<Flash20Regular />}
+                        // Må chatten ændre dokumentet, laves planen her i samtalen; ellers på fanen Handlinger.
+                        onClick={() =>
+                          act
+                            ? void send(lastUserPrompt, { plan: true, echo: false, extra: { material: chatMaterial(answersUpTo(i)).slice(0, 3_900) } })
+                            : onUseAgent({ prompt: lastUserPrompt, material: chatMaterial(answersUpTo(i)) })
+                        }
+                      >
+                        {t("agentSuggestCta")}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

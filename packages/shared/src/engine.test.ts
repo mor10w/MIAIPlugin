@@ -1,8 +1,8 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { executeTask, InputError, validateInput } from "./engine.js";
+import { executeTask, InputError, probeEndpoint, validateInput } from "./engine.js";
 import { getTask } from "./tasks.js";
-import { Policy, Settings, TaskRequest, type TaskEvent } from "./types.js";
+import { Endpoint, Policy, Settings, TaskRequest, type TaskEvent } from "./types.js";
 
 // Simulerer et inference-værktøj, som add-in'et kalder direkte (som Ollama med CORS).
 let server: Server;
@@ -119,6 +119,32 @@ describe("executeTask (direkte tilstand)", () => {
     expect(() => validateInput(getTask("explain-formula")!, TaskRequest.parse({ context: { host: "excel" } }))).toThrow(InputError);
   });
 
+  it("formelsporing (#76): Find fejlkilden og Forklar formel får grafen som data, ikke som instruktioner", () => {
+    const trace = "Precedents of Ark1!B3: …\nL0 Ark1!B3: =B2/B1 → #DIV/0! [error; ORIGIN: the error starts in this cell]\nL1 Ark1!B1: (empty)";
+    const context = { host: "excel" as const, address: "Ark1!B3", formula: "=B2/B1", trace };
+    const find = getTask("find-error")!;
+    expect(find.hosts).toEqual(["excel"]);
+    expect(() => validateInput(find, TaskRequest.parse({ context: { host: "excel" } }))).toThrow(InputError);
+    const [sys, user] = find.buildMessages(TaskRequest.parse({ context, params: { language: "Danish", prompt: " Burde være 12 " } }));
+    expect(sys.content).toContain("A cell marked ORIGIN is where the add-in found that the error starts");
+    expect(sys.content).toContain("Write every cell address with its sheet name exactly as in the list");
+    expect(sys.content).toContain("Answer in Danish.");
+    expect(user.content).toContain("Cell: Ark1!B3\n\nFormula: =B2/B1\n\nThe user's note: Burde være 12");
+    expect(user.content).toContain(`The cells the formula is calculated from:\n<document>\n${trace}\n</document>`);
+    // Uden graf (motoren kaldt uden om add-in'et) siger prompten, at kun formlen kendes.
+    const [, bare] = find.buildMessages(TaskRequest.parse({ context: { ...context, trace: undefined } }));
+    expect(bare.content).toContain("The precedents could not be traced");
+
+    const explain = getTask("explain-formula")!;
+    const [esys, euser] = explain.buildMessages(TaskRequest.parse({ context }));
+    expect(esys.content).toContain("Also say where the numbers come from, using the traced cells.");
+    expect(euser.content).toContain(`The cells the formula is calculated from:\n<document>\n${trace}\n</document>`);
+    // Uden graf er prompten som før.
+    const [psys, puser] = explain.buildMessages(TaskRequest.parse({ context: { ...context, trace: undefined } }));
+    expect(psys.content).not.toContain("traced");
+    expect(puser.content).toBe("Cell: Ark1!B3\n\nFormula: =B2/B1");
+  });
+
   it("afbryder ved gentagelsessløjfe og markerer svaret", async () => {
     const ev = await run("chat", { context: { host: "word" }, params: { prompt: "LOOPTEST" } });
     const text = ev
@@ -227,5 +253,43 @@ describe("executeTask (direkte tilstand)", () => {
       tools: { specs: [], run: async () => (calls.push("x"), "resultat") },
     });
     expect(calls).toHaveLength(0); // eksekvereren må aldrig kaldes
+  });
+});
+
+describe("probeEndpoint: lokal netværksadgang (#74)", () => {
+  // Intet lytter på port 9, så kaldet fejler som en lukket port – ligesom et kald, browseren har blokeret.
+  const dead = Endpoint.parse({ id: "d", name: "Død", baseUrl: "http://127.0.0.1:9/v1" });
+  const policy = Policy.parse({});
+
+  it("afvist tilladelse giver blocked – og der prøves ikke med no-cors", async () => {
+    for (const lna of ["denied", "frame"] as const) {
+      let noCors = 0;
+      const r = await probeEndpoint(dead, policy, { localNetworkAccess: async () => lna, reachableWithoutCors: async () => (noCors++, true) });
+      expect(r).toMatchObject({ ok: false, reason: "blocked", lna });
+      expect(!r.ok && r.message).toContain("http://127.0.0.1:9/v1");
+      expect(noCors).toBe(0);
+    }
+  });
+
+  it("uden svar fra tilladelsen er resultatet som før: cors, når noget lytter, ellers absent", async () => {
+    const unknown = async () => undefined;
+    expect(await probeEndpoint(dead, policy, { localNetworkAccess: unknown, reachableWithoutCors: async () => true })).toMatchObject({ reason: "cors" });
+    const absent = await probeEndpoint(dead, policy, { localNetworkAccess: unknown, reachableWithoutCors: async () => false });
+    expect(absent).toMatchObject({ ok: false, reason: "absent" });
+    expect(absent).not.toHaveProperty("lna");
+    expect(await probeEndpoint(dead, policy)).toMatchObject({ ok: false, reason: "absent" });
+  });
+
+  it("ubesvaret tilladelse følger med et absent, og en fejl i opslaget ignoreres", async () => {
+    expect(await probeEndpoint(dead, policy, { localNetworkAccess: async () => "prompt" })).toMatchObject({ reason: "absent", lna: "prompt" });
+    const failing = () => Promise.reject(new Error("ingen Permissions API"));
+    expect(await probeEndpoint(dead, policy, { localNetworkAccess: failing })).toMatchObject({ ok: false, reason: "absent" });
+  });
+
+  it("en endpoint, der svarer, spørger aldrig om tilladelsen", async () => {
+    let asked = 0;
+    const r = await probeEndpoint(Endpoint.parse({ id: "x", name: "X", baseUrl: base }), policy, { localNetworkAccess: async () => (asked++, "denied") });
+    expect(r).toEqual({ ok: true, models: ["gemma3:4b"] });
+    expect(asked).toBe(0);
   });
 });

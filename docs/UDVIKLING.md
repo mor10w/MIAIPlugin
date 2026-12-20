@@ -123,6 +123,11 @@ Hvert push til `main`, der rører app-koden, udgiver automatisk en ny release (`
 1. `release.yml` bygger macOS (dmg og zip, arm64 og x64) og Windows (NSIS, x64), signerer, hvis secrets er sat op, og laver en GitHub Release.
 2. Pages kopierer filerne og opdateringsfeedet (`latest*.yml`) til `<pages-url>/updates/`, hvor appen henter opdateringer.
 
+**Versionen står ét sted:** `version` i `packages/app/package.json`. Den skal ikke skrives andre steder i koden:
+- Bridgen læser den ved start (`packages/bridge/src/version.ts`) og oplyser den i `/api/health`, på statussiden og i appens menu. Det gælder også `npm run dev:bridge` og `npm start`, og i MIAI App er det appens egen `package.json` – så en udviklerudgave oplyser `<version>-dev.<kørselsnummer>`.
+- Add-in'et får den sat ind af Vite (`define` i `packages/addin/vite.config.ts` → `src/version.ts`) i dev-serveren, i `npm run build` og i det hostede build på Pages. Den bruges af den direkte backends `health()`. Tallet følger den commit, der bygges: det hostede add-in får det nye tal, når Pages bygges igen efter udgivelsen (det starter `release.yml` selv).
+- `version.test.ts` i `bridge` og `addin` fejler, hvis `health` oplyser andet end pakkeversionen, og `diagnose.spec.ts` tjekker, at forbindelsestjekket viser den.
+
 **Udviklerudgave (ADR-0016, tillæg):** hvert push til `main`, der rører appen, bygger en `.dmg` til Apple Silicon og en installer til Windows (x64) i `dev-build.yml` med version `<version>-dev.<kørselsnummer>` og lægger dem som forhåndsudgivelsen `dev`. Der udgives kun, når begge er bygget. Pages serverer dem under `<pages-url>/dev/`, og appens menu viser *Hent udviklerudgave …*, når der er en nyere til din platform. Workflowet kan også startes manuelt (Actions → Udviklerudgave); fra andre grene end `main` bygges der kun, og filerne ligger som artefakter på kørslen. Tjekliste på en rigtig Mac:
 - Menupunktet dukker op i en ældre udgave og åbner hentningen i browseren.
 - Appen kan godkendes i Systemindstillinger → Anonymitet & sikkerhed → *Åbn alligevel* og starter bagefter.
@@ -155,7 +160,7 @@ npm run test:e2e
 ```
 Kører add-in'ets build i Chromium med Playwright (`packages/addin/e2e/`). Testene kører også i CI (jobbet `e2e`), hvor skærmbilleder og traces gemmes som artefakter ved fejl.
 
-- **Simuleret Office.js** (`e2e/fixtures/office.ts`): Word, Excel og PowerPoint med de API'er, adapterne bruger. Kalder en adapter et API, simuleringen ikke kender, fejler det med "Simuleret Office.js mangler: …" – udvid så simuleringen. Alt, adapterne gør ved dokumentet, registreres og kan efterprøves (`tp.calls()`, `tp.find("picture")`).
+- **Simuleret Office.js** (`e2e/fixtures/office.ts`): Word, Excel og PowerPoint med de API'er, adapterne bruger. Kalder en adapter et API, simuleringen ikke kender, fejler det med "Simuleret Office.js mangler: …" – udvid så simuleringen. Alt, adapterne gør ved dokumentet, registreres og kan efterprøves (`tp.calls()`, `tp.find("picture")`). Den simulerede Excel tæller også trinene i Excels egen fortryd (`window.__miai.undoGroups()`): ét pr. `context.sync()` med ændringer, eller ét pr. `Excel.run` med `mergeUndoGroup` (kræver `apiSets: { ExcelApi: "1.20" }`). Formelsporing (#76): simuleringen regner ikke formler ud, så formlernes resultater gives med arket (`results: { B5: "#DIV/0!" }`), og præcedenter og afhængige udledes af formlernes cellehenvisninger. Som i Excel fejler et kald uden præcedenter først ved `context.sync()` (`ItemNotFound`), og så er intet fra samme rundtur indlæst. Kaldene registreres som `{ kind: "trace", method, address }`.
 - **Mock-model** (`e2e/fixtures/servers.ts`): OpenAI-kompatibel server med streaming, ikke-streaming og værktøjskald, med eller uden CORS. Alle forespørgsler gemmes (`tp.model.lastRequest`).
 - **Tilstande:** direkte (add-in hostet statisk over HTTPS) og bridge (den rigtige, byggede bridge med midlertidig konfiguration). Alle porte er dynamiske, så en lokal Ollama ikke forstyrrer.
 - Testene fejler også, hvis task pane kaster en uventet JavaScript-fejl.
@@ -241,6 +246,25 @@ Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabelon
 - [ ] Direkte → LM Studio med og uden "Enable CORS": fejlteksten skal forklare opsætningen
 - [ ] Bridge-tilstand detekteres automatisk; badge viser "bridge"
 - [ ] `localStorage` bevares mellem genstarter af Word/Excel/PowerPoint (især på Mac)
+- [ ] **Fejlsøg forbindelsen** (#101) i Word, Excel og PowerPoint, direkte og via bridge: alle trin bliver grønne, og tiderne i "Modellen svarer" ser rimelige ud
+- [ ] Fejlsøg forbindelsen med modelserveren stoppet, og med en valgt model, der er slettet på serveren: tjekket stopper ved det rigtige trin, og vejledningen passer
+- [ ] Fejlsøg forbindelsen med en kold model (genstart Ollama først): efter ca. 5 sekunder står der, at modellen er ved at blive indlæst, og **Stop** afbryder kaldet
+- [ ] **Kopiér resultat** i WebView2 og WKWebView: kommer teksten på udklipsholderen, eller vises den i feltet til manuel kopiering? Teksten må ikke indeholde token eller API-nøgle
+- [ ] Excel med to MIAI-installationer (#85): siger trinnet "Excel-funktioner" OK, selv om `=MIAI.ASK()` i arket kalder den anden installation? (Det kan ikke ses indefra; notér, hvad der sker)
+
+**Office på nettet: lokal netværksadgang (#74)**
+
+Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Ollama med `OLLAMA_ORIGINS`. Koden bygger på specifikationen og er ikke afprøvet i en rigtig browser; notér afvigelser, og ret teksterne `lnaDenied`, `lnaFrame` og `lnaPrompt` (`i18n.ts`) og afsnittet i [BRUG.md](BRUG.md#office-på-nettet-lokal-netværksadgang-i-chrome-og-edge), hvis browserens ordlyd er en anden.
+
+- [ ] Første kald: spørger browseren om lokal netværksadgang, også uden et klik fra brugeren? Notér ordlyden, og hvilken side tilladelsen gemmes for (Office-siden eller add-in'ets adresse)
+- [ ] `await navigator.permissions.query({ name: "loopback-network" })` i konsollen, i add-in'ets ramme: svarer `prompt`, `granted` eller `denied` som forventet? `document.featurePolicy.allowsFeature("loopback-network")`: giver Office på nettet tilladelsen videre til add-in'et?
+- [ ] **Tillad**: status bliver *Forbundet* inden for 15 sekunder (eller efter **Søg igen**), og en opgave kører
+- [ ] **Bloker**: status *Blokeret af browseren*, banner med vejledning, guiden viser blokeringen én gang, og en opgave fejler med samme overskrift (ikke "Kunne ikke forbinde" med CORS-vejledning)
+- [ ] Fortryd via webstedsindstillinger som beskrevet i BRUG.md, genindlæs: forbindelsen virker
+- [ ] Spørgsmålet lukkes eller ignoreres: guiden viser "Intet værktøj fundet" og hjælpeteksten om at vælge Tillad. Kommer spørgsmålet igen ved hvert statustjek (hvert 15. sekund), og forsvinder det, når et kald afbrydes af timeout?
+- [ ] Giver Office på nettet ikke tilladelsen videre: MIAI viser beskeden om, at siden ikke giver add-in'et lov (ikke vejledningen til webstedsindstillinger)
+- [ ] Politikken `LocalNetworkAccessAllowedForUrls` med add-in'ets adresse og derefter med Office-sidens adresse: hvilken af dem fjerner spørgsmålet?
+- [ ] MIAI App (bridge) brugt i Office på nettet: spørger browseren, før task pane hentes fra `https://localhost`, og hvad sker der ved Bloker?
 
 **Funktioner**
 - [ ] Word: ret grammatik → sporede ændringer vises og kan accepteres/afvises
@@ -335,9 +359,38 @@ Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabelon
 - [ ] Flere trin: bed om noget, der kræver data fra et andet ark ("tilføj budgettet fra Budget-arket"): "Læser Budget!…" vises, og planen bruger de rigtige tal; intet er ændret, før planen udføres
 - [ ] En handling, der fejler (fx sortering efter en kolonne, der ikke findes): "Bed modellen rette det, der fejlede" giver en ny plan kun for det fejlede
 - [ ] Klikbare henvisninger: en celleadresse i et chatsvar markerer cellerne (også på et andet ark); "Vis i dokumentet" i planen markerer målet i Excel, Word og PowerPoint uden at ændre noget
+- [ ] Henvisninger til afsnit i Word (#77): spørg i **Chat** om et længere dokument uden markering (med overskrifter, en tabel og tomme afsnit): svaret henviser med `[¶12]`, og et klik markerer det rigtige afsnit (også i en tabel); slet et afsnit længere oppe, og klik igen: det samme afsnit markeres
 - [ ] Kodetilstand i Word: "Skriv 'Fortroligt' i sidehovedet" kører; et script, der fejler midtvejs, efterlader brødteksten som før; Fortryd gendanner brødteksten med formatering, billeder og tabeller
 - [ ] Kodetilstand i PowerPoint (Microsoft 365): et script, der tilføjer en figur eller sletter slides, kan fortrydes, og alle slides er tilbage med billeder, noter og animationer; i PowerPoint 2019 afvises scriptet med en forklaring
 - [ ] Politik `agentScripts: false` (bridge-politik eller `miai-config.json`): kontakten er slået fra og kan ikke ændres
+
+**Agent i Excel – overskrivning, markering og ét fortryd (#75)** (kan kun bekræftes i rigtig Excel; simuleringen tæller kun trin i fortryd-stakken):
+- [ ] Advarsel: en plan, der skriver oven i data og formler, viser "Overskriver N celler, heraf M formler" (og "Rydder …" ved ryd) med de rigtige tal; en plan, der kun skriver i tomme celler, viser ingen advarsel; arket er urørt, og Ctrl+Z har intet nyt trin, før der trykkes Udfør
+- [ ] Ét fortryd (Microsoft 365, Windows 2509 / Mac 16.100 eller senere): efter en plan med flere handlinger (værdier, formel, ny tabelrække, nyt ark, omdøbning) fjerner **ét** Ctrl+Z det hele inklusive markeringen, og Ctrl+Y laver det om igen; panelet viser linjen om Ctrl+Z
+- [ ] Samme i kodetilstand: et script med flere `context.sync()` er ét Ctrl+Z
+- [ ] Uden ExcelApi 1.20 (Excel 2021/2024 LTSC, Excel 2019, ældre Microsoft 365): planen udføres uden fejl, linjen om Ctrl+Z vises ikke, og **Fortryd agent-session** gendanner alt som før
+- [ ] Excel på web: notér, om ExcelApi 1.20 meldes understøttet, og om ét Ctrl+Z virker
+- [ ] Ctrl+Z efter udførelsen og derefter **Fortryd agent-session**: notér, hvad der sker (BRUG.md fraråder kombinationen; især slettede rækker kan blive sat ind to gange)
+- [ ] Markering: de ændrede celler og nye tabelrækker bliver lysegule; **Fjern markering** giver celler med fyld deres farve tilbage, og celler uden fyld står igen uden fyld med synlige gitterlinjer (ikke hvide); fed, talformat og kanter er urørte
+- [ ] Markering i en Excel-tabel med stribede rækker: efter **Fjern markering** vises tabeltypografiens striber igen
+- [ ] Markering på celler med mønsterfyld eller temafarve: farven er den samme efter **Fjern markering** (gradueringer gendannes ikke; notér det, hvis det ses)
+- [ ] **Fortryd agent-session** uden at fjerne markeringen først: ingen gule celler tilbage, og formaterne er som før planen
+- [ ] En ny plan, mens den gamle markering står: den gamle markering forsvinder, og Fortryd for den nye plan efterlader ingen gule celler
+- [ ] En plan med både skrivning og slettede rækker (eller sortering) på samme ark: intet markeres, og knappen **Fjern markering** vises ikke
+
+**Excel – formelsporing (#76)** (Excels svar på `getDirectPrecedents` m.fl. er kun kendt fra typerne og dokumentationen; simuleringen udleder afhængighederne af formlernes henvisninger. Lav et testark med en `#DIV/0!`-kæde over to ark, fx `Resultat!B3 =B2+1`, `Resultat!B2 =Beregning!B5*2`, `Beregning!B5 =B3/B4` og `Beregning!B4 =Data!B2-Data!B3` med ens tal i Data):
+- [ ] **Find fejlkilden** på `Resultat!B3`: svaret peger på `Beregning!B5`, og et klik på adressen skifter ark og markerer cellen; intet er ændret i projektmappen, og Ctrl+Z har ikke fået et nyt trin
+- [ ] Adressernes form: notér, hvad `areas.items[].address` indeholder for præcedenter på flere ark, for flere områder på samme ark (skilletegn, mellemrum), for arknavne med mellemrum eller apostrof, og om naboceller slås sammen til ét område (`parseAreas` i `excelTrace.ts` forventer arknavn pr. område og komma eller semikolon imellem)
+- [ ] En formel uden henvisninger blandt præcedenterne (fx `=I DAG()` eller `=5*2`): sporingen fortsætter for de andre celler (Excel svarer `ItemNotFound` ved `context.sync()`, og add-in'et spørger igen i mindre dele); bekræft, at samme `Excel.run` kan bruges videre efter den fejlede rundtur
+- [ ] En celle, der dividerer med en tom celle: den tomme celle står i listen som "(empty)", og formlen udpeges som kilden
+- [ ] Hele kolonner (`=SUM(Data!B:B)`) og store områder (`=SUM(B2:B5000)`): kun den brugte del læses, svaret kommer hurtigt, og fejlceller langt nede i området findes
+- [ ] Navngivne områder, tabelhenvisninger (`Tabel1[Beløb]`), `INDIRECT`/`OFFSET` og henvisninger til en anden projektmappe: notér, hvad Excel oplyser som præcedenter, og om noget står under "Excel could not trace or read" i forespørgslen
+- [ ] En lang kæde (over 25 led, fx en løbende saldo ned gennem en kolonne): svaret siger, at sporingen er beskåret, og nævner den sidste celle; i Microsoft 365 står Excels samlede graf (`getPrecedents`, ExcelApi 1.14) i forespørgslen; notér ventetiden i Excel på web
+- [ ] En cirkulær henvisning: sporingen stopper, og task pane hænger ikke
+- [ ] **Forklar formel** på en formel med henvisninger til et andet ark: forklaringen nævner, hvor tallene kommer fra, med klikbare adresser
+- [ ] Agenten: *"B3 viser #DIV/0! – find fejlen og ret den"* viser "Læser B3…", og planen retter formlen i kildecellen; *"hvad bruger Data!B2?"* giver de afhængige celler (kræver ExcelApi 1.13)
+- [ ] Excel 2019 eller ældre (uden ExcelApi 1.12): **Find fejlkilden** viser forklaringen om, at Excel ikke kan spore, **Forklar formel** virker som før, og agenten læser områder i stedet for at spore
+- [ ] Excel 2021 (ExcelApi 1.12–1.14 uden 1.15): sporing af både præcedenter og afhængige virker; notér, hvilke requirement sets der meldes understøttet på Windows, Mac og web
 
 **Agent i PowerPoint – formatering** (præsentation med firmaskabelon, fed ord i en punktliste, farvet tekst):
 - [ ] Erstat et tal i et punkt med fed tekst foran: kun tallet skifter, fed og farve bevares

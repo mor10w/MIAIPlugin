@@ -33,6 +33,7 @@ import { folderAllowed, KnowledgeIndex } from "./knowledge/index.js";
 import { extractText, isSupported } from "./knowledge/extract.js";
 import { openFile } from "./knowledge/open.js";
 import { pickLang, renderStatusPage } from "./statusPage.js";
+import { VERSION } from "./version.js";
 
 /** Loft for en opgaveforespørgsel: op til seks billeder a 4 mio. tegn plus kontekst. */
 const TASK_BODY_LIMIT = 28 * 1024 * 1024;
@@ -43,7 +44,8 @@ const MAX_EXTRACT_CHARS = 200_000;
 export const BRIDGE_CSP =
   "connect-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; form-action 'none'; base-uri 'self'";
 
-export const VERSION = "0.1.0";
+/** MIAI's version (packages/app/package.json) – eksporteres herfra til main.ts og MIAI App. */
+export { VERSION };
 const KEY_MASK = "********";
 
 export interface ServerOptions {
@@ -85,6 +87,9 @@ export async function buildServer({
   //  * Host-headeren skal være localhost/127.0.0.1 (beskytter mod DNS rebinding).
   //  * API-kald skal have headeren X-MIAI og, hvis Origin er sat, vores egen origin.
   //    Fremmede websider kan derfor ikke bruge bridgen (custom header ⇒ CORS-preflight, som vi afviser).
+  //  * Preflight besvares heller ikke med Access-Control-Allow-Private-Network (#74): task pane serveres
+  //    herfra og sender aldrig preflight, så headeren ville kun åbne for fremmede sider. Browserens
+  //    krav om lokal netværksadgang (Local Network Access) afgøres af en tilladelse, ikke af headeren.
   const allowedHosts = new Set([`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]);
   const allowedOrigins = new Set([...allowedHosts].map((h) => `https://${h}`));
 
@@ -151,7 +156,7 @@ export async function buildServer({
 
   app.get("/api/tasks", async () => {
     const cat = mergedCatalog(store.getSettings(), store.dir);
-    return cat.defs.map((t) => toTaskView(t, cat.customIds.has(t.id)));
+    return cat.defs.filter((t) => !t.internal).map((t) => toTaskView(t, cat.customIds.has(t.id)));
   });
 
   app.get("/api/models", async (req, reply) => {

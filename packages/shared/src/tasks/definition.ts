@@ -62,6 +62,12 @@ export interface TaskDefinition {
   label: Localized;
   description: Localized;
   hosts: HostKind[];
+  /**
+   * Intern opgave: kan køres som enhver anden, men er ikke arbejde for brugeren. Den vises ikke i
+   * nogen liste (heller ikke under model pr. opgave), har ingen opgavetype og ingen eval-case, og
+   * en brugerdefineret opgave kan ikke overskrive den.
+   */
+  internal?: boolean;
   input: TaskInput;
   output: TaskOutput;
   params: ParamDef[];
@@ -87,6 +93,14 @@ export interface TaskDefinition {
 export const CELL_ASK_TASK = "cell-ask";
 /** Loft over svarlængden, når funktionen kaldes med optimized = SAND. */
 export const CELL_ASK_OPTIMIZED_TOKENS = 256;
+
+/**
+ * Opgaven bag forbindelsestjekket (#101): et kort kald gennem samme vej som enhver anden opgave.
+ * Prompten er fast, så tjekket aldrig sender dokumentindhold.
+ */
+export const CONNECTION_TEST_TASK = "connection-test";
+/** Loft over svaret på forbindelsestjekket. Der skal kun komme ét ord, men lidt luft til modeller, der tænker alligevel. */
+export const CONNECTION_TEST_TOKENS = 64;
 
 export interface TaskTuning {
   /** Ingen værktøjer (web-søgning), uanset indstillingen. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AgentPlan, agentToolGuide } from "./agent.js";
-import { chartMaterial } from "./chartMaterial.js";
+import { chartMaterial, chatMaterial } from "./chartMaterial.js";
 import { getTask } from "./tasks/catalog.js";
 import { TaskRequest } from "./types.js";
 
@@ -125,5 +125,42 @@ describe("agentens vejledning om tal fra chatten", () => {
   it("lader ikke læsning i arket stå i vejen for tal fra chatten", () => {
     expect(agent({ agentReads: "on" })).toContain("never refuse because it is not in the sheet yet");
     expect(agent({})).not.toContain("never refuse because it is not in the sheet yet");
+  });
+});
+
+describe("tabeller i Excel-chatten", () => {
+  it("Excel: én værdi pr. celle og rene tal, så tabellen kan skrives i cellerne", () => {
+    const sys = system("excel");
+    expect(sys).toContain("one Markdown cell per Excel cell");
+    expect(sys).toContain("put ONE value in each cell");
+    for (const host of ["word", "powerpoint"]) expect(system(host)).not.toContain("one Markdown cell per Excel cell");
+  });
+
+  it("agenten ved, at en tabel fra chatten skrives med én værdi pr. celle og formateres", () => {
+    const guide = agentToolGuide("excel");
+    expect(guide).toContain("A table in the chat material");
+    expect(guide).toContain("then formatTable on exactly that range and autofitColumns");
+  });
+});
+
+describe("chatMaterial", () => {
+  const table = "Vejret:\n\n| Sted | Max |\n|---|---|\n| Rønne | 4 |";
+  const layout = "MIAI's agent kan gøre det:\n- hver by i sin egen kolonne";
+
+  it("svaret selv, når det har tal", () => {
+    expect(chatMaterial(["Hej", table])).toBe(table);
+  });
+
+  it("regression: 'formatér det' efter en tabel – agenten fik kun beskrivelsen af layoutet og ingen tal", () => {
+    expect(chatMaterial([table, layout])).toBe(`${table}\n\n${layout}`);
+  });
+
+  it("uden tal nogen steder er det bare svaret", () => {
+    expect(chatMaterial(["Hej", layout])).toBe(layout);
+  });
+
+  it("en graf tæller også som tal og gives i kort form", () => {
+    const chart = '```mermaid\nxychart-beta\n    x-axis ["a", "b"]\n    line [1, 2]\n```';
+    expect(chatMaterial([chart, layout])).toContain("series 1 (2): 1, 2");
   });
 });

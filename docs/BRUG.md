@@ -170,6 +170,7 @@ Tilstanden (direkte eller bridge) vælges automatisk ved start; task pane viser 
 |---|---|
 | 🟢 *Forbundet* | Modellen svarer. Hover viser den aktive endpoint. |
 | 🟡 *Ingen forbindelse til modellen* | Endpointet svarer ikke – typisk CORS. Hover viser fejl + vejledning. |
+| 🟡 *Blokeret af browseren* | Chrome eller Edge har afvist add-in'ets adgang til lokale adresser. Se [Office på nettet: lokal netværksadgang](#office-på-nettet-lokal-netværksadgang-i-chrome-og-edge). |
 | 🔴 *MIAI Bridge svarer ikke* | Bridgen kører ikke. Start MIAI App, eller `npm start`, hvis du kører bridgen fra kildekoden. |
 
 Ved første start er endpointet **Ollama** (`http://127.0.0.1:11434/v1`) og standardmodellen er den første fra `/v1/models`.
@@ -199,6 +200,7 @@ Fanen **Indstillinger** (indstillinger gemmes per maskine; i bridge-tilstand af 
 
    Pr. endpoint kan du sætte navn, basis-URL (inkl. `/v1`), API-nøgle (valgfri), **struktureret output** (`json_schema` / `json_object` / `none`) og *Skjul <think>-tankegang*.
 2. **Test forbindelse** – gemmer indstillingerne og henter modellenavnene; viser fx "3 modeller fundet".
+   - **Fejlsøg forbindelsen** går hele kæden igennem og stopper ved det første led, der fejler: hvor panelet er indlæst fra, om MIAI Bridge svarer, og hvilken version den har (kun i bridge-tilstand), om modelserveren kan nås, om de valgte modeller findes på serveren, om modellen svarer på et kort testkald, og i Excel om regnearksfunktionerne kan kalde modellen. Hvert led viser, hvad der blev fundet, og hvad du kan gøre. Tjekket bruger de gemte indstillinger, så vælg **Gem** først, hvis du har ændret noget. Det eneste, der sendes til modellen, er en fast testtekst – aldrig noget fra dokumentet. Er modellen ikke indlæst, kan testkaldet tage et stykke tid; **Stop** afbryder. **Kopiér resultat** giver en tekst, du kan sende til support: den indeholder adresser, modelnavne og fejlbeskeder, men hverken API-nøgle, adgangstoken eller dokumentindhold.
 3. **Standardmodel** – vælg fra de fundne modeller, eller lad den første tilgængelige bruges.
 4. **Model pr. opgavetype** – vælg én model til hver af fem typer, fx en lille og hurtig til at rette og omskrive og en større til agenten. Typer uden valg bruger standardmodellen.
    - **Ret og omskriv:** stavning og grammatik, omskriv, parafrasér, forenkl, oversæt, opsummér og dine egne opgaver.
@@ -216,8 +218,37 @@ Fanen **Indstillinger** (indstillinger gemmes per maskine; i bridge-tilstand af 
 8. **Audit-log** – metadata (host, model, tokens) uden indhold; giver mest mening med bridge. Slås til/fra i fanen, og **Vis log** viser de seneste poster (bridge: `audit.log` i konfigurationsmappen, maks. 1 MB med rotation til `.old`; direkte tilstand: de seneste 200 i add-in'et).
 9. **Tilladte hosts** – politikken, én host pr. linje. Standard tillader kun loopback; `*.domæne`-wildcards kan bruges. I bridge-tilstand med maskinpolitik er feltet låst: *Politikken er fastsat af din organisation.*
 10. **Mappe med brugeropgaver** (kun bridge) – mappen med opgaver fra [Brugerdefinerede opgaver](#brugerdefinerede-opgaver); tom = `<konfig>/tasks`.
+11. **Faste instruktioner** – det, MIAI altid skal følge i et program; se [Faste instruktioner](#faste-instruktioner).
 
 Klik **Gem** – uden dette virker ændringerne ikke.
+
+### Faste instruktioner
+
+Under **Indstillinger → Faste instruktioner** skriver du det, MIAI altid skal følge i et program. Der er ét felt til hver af Word, Excel, PowerPoint og Outlook. Eksempler: *Formatér tal med tusindtalsseparator* i Excel, eller *Skriv kort og i du-form* i Word.
+
+- Instruktionen sendes med i alt, du laver i det program: handlinger, egne opgaver, chat og agent, og i Excel også `=MIAI.ASK()`. En instruktion til Word bruges ikke i Excel.
+- Hvert felt kan rumme 2.000 tegn. Under feltet står antal tegn og et tokenestimat. Så meget fylder instruktionen i modellens kontekst i hver forespørgsel, så hold den kort, især med en lille model og i `=MIAI.ASK()` over mange celler.
+- Instruktionerne ændrer ikke, hvad en opgave leverer (fx en formel eller en plan), og tekst i dokumentet er stadig data for modellen, ikke instruktioner.
+- Svar i celler med `=MIAI.ASK()` er gemt sammen med instruktionen. Ændrer du den, spørges modellen igen, næste gang cellen beregnes.
+- Instruktioner er vejledning til modellen, ikke en teknisk spærring. En lille model følger dem ikke altid.
+
+**For organisationer:** læg instruktioner, der gælder alle, under `instructions` i politikken. Det er `policy.json` for MIAI App og bridge og `policy` i `miai-config.json` for det hostede add-in (se [Central udrulning](#central-udrulning-i-en-organisation-også-office-på-web)):
+
+```json
+{
+  "allowedHosts": ["llm.firma.local"],
+  "locked": true,
+  "instructions": {
+    "word": "Skriv i du-form, og følg firmaets sprogpolitik.",
+    "excel": "Formatér tal med tusindtalsseparator."
+  }
+}
+```
+
+- Nøglerne er `word`, `excel`, `powerpoint` og `outlook`, med højst 2.000 tegn til hver. Skal en instruktion gælde alle programmer, skrives den under hver nøgle.
+- Organisationens instruktioner står før brugerens egne i prompten og har forrang, hvis de to er uenige. Brugeren kan læse dem under Faste instruktioner, men ikke ændre eller fjerne dem.
+- En for lang instruktion gør politikfilen ugyldig. Så låses politikken til standardens hosts, som ved andre fejl i filen.
+- Forslag, som brugerne selv må ændre, kan i stedet lægges som standardindstillinger under `settings.instructions` i `miai-config.json`.
 
 ## Brug en intern server
 
@@ -277,7 +308,7 @@ Almindeligt for alle opgaver: markér tekst (hvis det kræves) → klik en opgav
 | Præsentationsdisposition | ✅ | | ✅ |
 | Tekst til slides | | | ✅ |
 | Lav diagram | ✅ | | ✅ |
-| Forklar formel · Lav formel ud fra beskrivelse | | ✅ | |
+| Forklar formel · Find fejlkilden · Lav formel ud fra beskrivelse | | ✅ | |
 | Analyser data (tabel) | | ✅ | |
 | Chat med dokumentet | ✅ | ✅ | ✅ |
 
@@ -294,7 +325,14 @@ Almindeligt for alle opgaver: markér tekst (hvis det kræves) → klik en opgav
 
 ### Excel
 
-- **Forklar formel** – klik en celle med formel. Forklaringen vises i task pane og kan indsættes **som kommentar** på cellen.
+- **Forklar formel** – klik en celle med formel. Forklaringen vises i task pane og kan indsættes **som kommentar** på cellen. I Excel 2021 og nyere og Microsoft 365 får modellen også de celler med, formlen regnes ud fra (de nærmeste to led, højst 40 celler), så forklaringen kan sige, hvor tallene kommer fra – også når de står på et andet ark.
+- **Find fejlkilden** – klik en celle, der viser en fejl som `#DIV/0!`, `#REF!` eller `#N/A`, eller et resultat, du ikke stoler på, og tryk **Kør**. MIAI sporer formlen tilbage gennem de celler, den regnes ud fra, også på andre ark, og modellen peger på den celle, hvor fejlen opstår, forklarer hvorfor og foreslår en rettelse.
+  - **Sporingen sker i MIAI, ikke i modellen.** MIAI spørger Excel, hvilke celler hver formel bruger, og følger kæden led for led. Modellen får kun en kort liste med adresse, formel, værdi og fejl for hver celle – ikke hele arket – og listen markerer den celle, hvor fejlen starter: den celle, der selv viser en fejl, mens ingen af de celler, dens formel bruger, gør det. Sporingen læser kun; intet ændres i projektmappen.
+  - **Adresserne i svaret kan klikkes** (fx `Beregning!B5`): MIAI skifter til arket og markerer cellen.
+  - **Viser cellen en fejl,** følges kun de celler, der også viser en fejl, og så det, kildens formel bruger. En celle uden fejl kan ikke være der, fejlen kommer fra.
+  - **Viser cellen ingen fejl,** følges alle formler, og modellen gennemgår, hvordan tallet bliver til. Skriv gerne i feltet *Hvad er galt?*, hvad du havde forventet.
+  - **Loft:** højst 200 celler og 25 led. Af et stort område (fx `SUM(B2:B500)`) vises fejlcellerne og de første 12 andre, og resten tælles. Er noget udeladt, får modellen det at vide og skal sige det i svaret; vælg så den sidste celle i kæden og kør igen.
+  - **Krav:** Excel 2021 eller nyere eller Microsoft 365 (ExcelApi 1.12). I ældre Excel forklarer MIAI, at Excel ikke kan oplyse, hvilke celler en formel regnes ud fra; brug **Forklar formel** i stedet. Navngivne områder og tabelhenvisninger følges, i det omfang Excel selv oplyser dem; henvisninger til andre projektmapper følges ikke.
 - **Lav formel ud fra beskrivelse** – skriv fx "summen af kolonne B hvor kolonne A er 'Jylland'". Modellen foreslår en formel (engelske funktionsnavne, moderne funktioner som XLOOKUP/FILTER prioriteres), den skrives i cellen og **valideres** – fejl som `#NAME?` meldes. Klik **Fortryd** for at gendanne den tidligere formel (Ctrl+Z fortryder ikke altid add-in-ændringer).
 - **Oversæt** – markér et område; oversættelsen skrives tilbage i cellerne (antal rækker/kolonner bevares, tal og datoer roterer). Konteksten er max. 200 rækker × 30 kolonner.
 - **Analyser data** – markér en tabel (eller brug hele arket). Modellen beskriver, hvad data viser, angiver nøgletal ud fra kolonnens statistikker, og foreslår konkret: en pivot-tabellayout (rækker/kolonner/værdier), diagramtype med præcist område og evt. formler, der verificerer nøgletallene. Resultatet kan indsættes **som kommentar** på det markerede område.
@@ -380,9 +418,22 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
   - Planer fra agenten gemmes som tekst (opsummering og udfald) og kan ikke udføres igen fra en gammel samtale.
   - **Ny samtale** sletter den. Under *Indstillinger* kan du slå **Husk samtalen pr. dokument** fra.
 - **Klikbare henvisninger**: i Excel bliver celleadresser i et svar (`C2:C5`, `B7`, `Budget!B2`) til links, der markerer cellerne og skifter til arket; i PowerPoint går "slide 3" til sliden. En enkelt celle linkes kun, når den ligger inden for arkets data, så "Q1 2026" ikke bliver et link. Adresser i kodeblokke linkes ikke.
+  - **Word**: når hele dokumentet er konteksten (intet er markeret), ser modellen dokumentet med et nummer foran hvert afsnit og henviser til afsnit med en markør som `[¶12]`. Markøren er et link, der markerer afsnittet i dokumentet. En tabelrække tæller som ét sted (markøren peger på rækkens første celle).
+  - Har du ændret dokumentet siden svaret, findes afsnittet igen på begyndelsen af sin tekst – fx når et afsnit længere oppe er slettet eller indsat. Er selve afsnittet rettet eller slettet, markeres stedet, hvor det stod.
+  - Et nummer, dokumentet ikke har, bliver ikke et link, og markører i kodeblokke linkes ikke. Med en markering får modellen kun den markerede tekst, uden numre.
+  - Markørerne fylder lidt i konteksten: et dokument lige under grænsen for, hvor meget der sendes, kan blive afkortet – så står der i chatten, hvor meget der blev sendt. Sætter du svaret ind i dokumentet, fjernes markørerne.
+  - Svar fra en tidligere samtale om dokumentet har ingen links, fordi dokumentets indhold ikke gemmes med samtalen.
 - **Figurer i chatten**: Hvis svaret indeholder et diagram (` ```mermaid `) eller en selvstændig SVG (```svg), vises det som billede i task pane, og knappen **Indsæt som billede** indsætter det – i Word som inline-billede ved markeringen, i PowerPoint som billedfyldt rektangel på den valgte slide (PowerPointApi 1.8). Knappen finder også figurer, modellen har gærdat sløjt (fx SVG under ` ```xml `, en afbrudt blok eller rå `<svg>`-markup uden gærde). Typiske diagramfejl fra små modeller (etiketter med parenteser uden anførselstegn, `<b>`/`<i>` i etiketterne) rettes automatisk. Kan diagrammet stadig ikke tegnes, står fejlen under svaret, og **Bed modellen rette diagrammet** sender den til modellen.
 - **Grafer i Excel**: beder du i chatten om en graf af tal, får du et rigtigt Excel-diagram og ikke en tegning. Svaret giver tallene i en tabel (slået op på nettet, hvis de ikke står i arket, og web-søgning er slået til), og knappen **Gør det med agenten** under svaret laver en plan: tallene skrives i et tomt område i arket, og diagrammet oprettes ud fra dem. Intet ændres, før du har godkendt planen. Tegner modellen alligevel grafen som en figur, tilbyder panelet det samme, og agenten får figurens tal. Agenten kan ikke selv hente tal på nettet. Mangler den nogen (fx ved "tilføj de seneste 30 dages kurser"), siger den, hvad der mangler, og er web-søgning slået til, slår chatten det op, viser tallene med kilder og lader agenten lave planen ud fra dem. Uden web-søgning får du agentens forklaring. Står alle handlinger i planen som grå, kan ingen af dem udføres: årsagen står under hver, og **Bed modellen lave en ny plan** sender årsagerne til modellen. Kontrollér tallene: en lokal model kan skrive forkert af fra en kilde.
 - **Web-søgning**: Modellen kan selv søge online, når den mangler aktuelle oplysninger (indstillingen *Web-søgning*, fra som udgangspunkt). Undervejs vises "Søger på webbet: …", og svaret citerer sine kilder. Søgeresultater er utroværdig input og behandles som data – kritiske fakta bør verificeres.
+- **Grafer i Excel**: beder du i chatten om en graf af tal, får du et rigtigt Excel-diagram og ikke en tegning. Svaret giver tallene i en tabel (slået op på nettet, hvis de ikke står i arket, og web-søgning er slået til), og knappen **Gør det med agenten** under svaret laver en plan: tallene skrives i et tomt område i arket, og diagrammet oprettes ud fra dem. Intet ændres, før du har godkendt planen. Tegner modellen alligevel grafen som en figur, tilbyder panelet det samme, og agenten får figurens tal. Agenten kan ikke selv hente tal på nettet; mangler der nogen, så bed chatten finde dem først. Står alle handlinger i planen som grå, kan ingen af dem udføres: årsagen står under hver, og **Bed modellen lave en ny plan** sender årsagerne til modellen. Kontrollér tallene: en lokal model kan skrive forkert af fra en kilde.
+- **Tabeller i Excel**: beder du i chatten om en tabel, fx *"Lav en tabel med vejrudsigten for Rønne, Allinge og Nexø de næste fem dage"*, giver svaret en tabel med én værdi pr. celle. Hvert mål står i sin egen kolonne med enheden i overskriften (fx *Max °C* og *Nedbør mm*), og tal står som rene tal, så Excel kan regne på dem. Under svaret har du to veje til arket:
+  - **Skriv i celler** sætter tabellen ind fra den markerede celle, én Markdown-celle pr. Excel-celle. Tal bliver til tal, ikke tekst. Har svaret flere tabeller, kommer de under hinanden med en tom række imellem.
+  - **Gør det med agenten** laver en plan: tabellen skrives i et tomt område og formateres som en Excel-tabel med en tabeltypografi og passende kolonnebredde. Intet ændres, før du har godkendt planen.
+  - **Overskrivning:** Skriv i celler overskriver kun celler inden for din markering. Ville tabellen ramme celler med indhold uden for den, skrives intet, og du får at vide, hvilket område tabellen skal bruge. Markér så en tom celle, eller markér hele området, hvis indholdet skal overskrives. **Fortryd** gendanner cellerne.
+  - **Opfølgning:** beder du bagefter om at få tabellen ændret, fx *"spred det ud på flere rækker og kolonner"* eller *"formatér tabellen"*, laver agenten en plan med tabellen fra svaret før, også når du skriver *det* om den.
+  - Agenten kan ikke selv hente tal på nettet, så lad chatten lave tabellen først. Kontrollér tallene: en lokal model kan skrive forkert af fra en kilde eller tage et forkert sted med.
+- **Web-søgning**: Modellen kan selv søge online, når den mangler aktuelle oplysninger (indstillingen *Web-søgning*, fra som udgangspunkt). Undervejs vises "Søger på webbet: …", og svaret citerer sine kilder. Søgeresultater er utroværdig input og behandles som data – kritiske fakta bør verificeres. Beder du om at få noget slået op og sat ind, fx *"slå valutakurserne op og sæt dem ind i arket"*, svarer chatten med det fundne i stedet for at sende ønsket direkte til agenten, som ikke kan søge. Sæt det ind med knapperne under svaret. Er web-søgning slået fra, går ønsket til agenten, som siger, at tallene mangler.
 
 ### Agent (Word, Excel og PowerPoint)
 
@@ -398,8 +449,10 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
      - **Flere ark:** agenten kender alle ark i projektmappen (navn, brugt område og overskrifter) og kan skrive på et andet ark, oprette et nyt ark og omdøbe et ark, fx *"lav et nyt ark med den samlede omsætning"*. Fortryd dækker alle berørte ark. Værdierne ser den kun for markeringen.
    - PowerPoint: erstat tekst, skriv ny tekst i en figur, opret et slide fra præsentationens layouts, slet og flyt slides.
    - I Excel kan agenten først **læse** det, den mangler at se, fx et andet ark eller et område uden for markeringen. Det ændrer intet og kræver ingen godkendelse; du ser "Læser Budget!A1:F40…", mens det sker. Den kan læse højst tre gange, før den skal lave planen.
+   - På samme måde kan agenten **spore en formel**, før den planlægger: hvilke celler en celle regnes ud fra (fx *"B3 viser #DIV/0! – find fejlen og ret den"*), og hvilke celler der bruger en celle (fx *"hvad går i stykker, hvis jeg sletter B2?"*). MIAI følger kæden i Excel, også på tværs af ark, og agenten får en kort liste med adresse, formel, værdi og fejl – højst 200 celler, og højst to sporinger ad gangen. Det ændrer intet og kræver ingen godkendelse. Præcedenter kræver Excel 2021 eller nyere eller Microsoft 365 (ExcelApi 1.12), afhængige ExcelApi 1.13; i ældre Excel får agenten ikke tilbudt sporingen og læser områder i stedet. Samme sporing bruges af **Find fejlkilden** under Handlinger.
 2. **Bekræft.** Fjern fluebenet ved de handlinger, du ikke vil have udført. **Vis i dokumentet** under en handling markerer det sted, den gælder (celler, tabel, afsnit, tekst eller slide), uden at ændre noget.
    - Handlinger, der sletter indhold, er markeret *Fjerner indhold*.
+   - I Excel står der ved hver handling, der skriver i celler med indhold, hvor meget den overskriver, fx *Overskriver 48 celler, heraf 12 formler* (ved ryd: *Rydder 6 celler med indhold*). MIAI læser arket for at tælle og ændrer intet. Celler, der får præcis det, de har i forvejen, tæller ikke med, og en handling uden advarsel overskriver ikke noget. Tallene gælder arket, som det er, når planen vises.
    - Handlinger, der ikke kan udføres, er fravalgt med årsagen. Det gælder fx tekst, modellen har citeret forkert, så den ikke findes i dokumentet.
    - I Word udføres ændringerne som standard **som sporede ændringer**, så du også kan gennemgå dem i Word.
 3. **Udfør.** Hver handling får ✓ eller en forklaring. Fejler nogle af handlingerne, kan du trykke **Bed modellen rette det, der fejlede**: fejlene sendes til modellen, som foreslår en rettelse. Det, der lykkedes, er udført og gentages ikke.
@@ -418,6 +471,11 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
 - Tomme celler, der fyldes ud lige under eller ved siden af data, får naboens format. En ny total-række får altså kolonnens valuta- eller procentformat.
 - Agenten kan se arkets Excel-tabeller og tilføjer rækker *i* tabellen, så de får tabellens formatering og beregnede kolonner. Slettes rækker i en tabel, krymper tabellen; data under den rykker op.
 - *"Gør tabellen pæn"* giver tabellen en af Excels indbyggede tabeltypografier, som følger projektmappens tema. Et almindeligt område bliver til en Excel-tabel med filterknapper og stribede rækker. Agenten vælger aldrig selv farver eller skrifttyper.
+
+**De ændrede celler markeres i Excel.** Efter udførelsen får de celler, agenten har skrevet i eller ryddet, og nye tabelrækker en lys gul fyldfarve, så du kan se, hvad der er ændret.
+- **Fjern markering** giver cellerne deres eget fyld tilbage; resten af formateringen har markeringen aldrig rørt. **Fortryd agent-session** fjerner også markeringen, og det samme gør en ny plan.
+- Markeringen er en rigtig fyldfarve i arket. Fjern den, før du gemmer og lukker panelet, for ellers bliver farven stående i filen.
+- Har planen slettet rækker eller sorteret på arket, markeres intet dér, fordi cellerne har flyttet sig. Markeringen kræver Excel 2021 eller Microsoft 365 (ExcelApi 1.9).
 
 **Kodetilstand (avanceret, i Excel, Word og PowerPoint).** Under *Indstillinger* kan du lade agenten skrive og køre Office.js-kode. Det er til det, de faste handlinger ikke kan, fx navngivne områder, sortering på flere kolonner og filtre i pivottabeller.
 - **Før kørslen:** du ser, hvad scriptet gør, og kan se koden.
@@ -443,6 +501,8 @@ Hele sessionen kan fortrydes med **Fortryd agent-session**:
 - I Word med sporede ændringer (standard, Word 2021/Microsoft 365) afvises agentens ændringer og kommentarer, og resten af dokumentet røres ikke.
 - I ældre Word eller uden sporede ændringer gendannes indholdet fra lige før. Det fjerner også ændringer, du selv har lavet siden.
 - I Excel gendannes de berørte celler med deres formatering, og tilføjede tabelrækker fjernes.
+  - I nyere Excel (Microsoft 365: Windows version 2509, Mac 16.100 eller senere; ikke LTSC-udgaverne) er hele udførelsen desuden ét trin i Excels egen fortryd, så ét **Ctrl+Z** fjerner det hele. Panelet siger det under planen, når det gælder. Brug enten Ctrl+Z eller **Fortryd agent-session**, ikke begge efter hinanden.
+  - I ældre Excel er det som hidtil: Ctrl+Z fortryder ikke nødvendigvis agentens ændringer samlet, så brug **Fortryd agent-session**.
 - I PowerPoint (Microsoft 365) lægges de berørte slides tilbage med al formatering, nye slides slettes, og flyttede flyttes tilbage. Ældre PowerPoint kan kun gendanne teksten, og derfor sletter og flytter agenten ikke slides dér.
 
 Fra **chatten** kan du sende et ændringsønske videre med **Gør det med agenten**. Agenten bruger chatsvaret, du lige har set, som indhold i stedet for at skrive en ny tekst.
@@ -515,7 +575,7 @@ Filer kan kun udtrykke tekstoutput (fritekst/Markdown/TSV) – opgaver som gramm
 | Indsæt efter markeringen | ✅ | | ✅ |
 | Indsæt diagram | ✅ (billede) | | ✅ (figurer) |
 | Som kommentar | ✅ (WordApi 1.4) | ✅ (ExcelApi 1.10) | |
-| Skriv i celler | | ✅ (oversættelse af et markeret område – vises som tabel inden indsættelse) | |
+| Skriv i celler | | ✅ (oversættelse af et markeret område – vises som tabel inden indsættelse; en tabel i et chatsvar) | |
 | Indsæt formel (+ Fortryd) | | ✅ (formelgenerering) | |
 | Opret slides | | | ✅ (PowerPointApi 1.4) |
 | Indsæt som billede (diagram/figur fra chatten) | ✅ | | ✅ (PowerPointApi 1.8) |
@@ -584,20 +644,59 @@ Til organisationer, der vil styre MIAI centralt og holde data i huset ([ADR-0015
    - Kan filen ikke læses, låses politikken til standardens hosts, så en fejl i filen aldrig åbner for mere.
 4. **Tillad CORS fra add-in'ets adresse på inference-serveren**, fx `OLLAMA_ORIGINS=https://miai.firma.local` eller vLLM `--allowed-origins`.
 5. **Udrul i M365 Admin Center** → Indstillinger → Integrated apps → Upload custom apps. Upload `manifest.xml` (Word, Excel, PowerPoint) og `manifest-outlook.xml` (Outlook), og vælg brugere eller grupper. Add-in'et vises så hos brugerne, også i Office på web, uden lokal installation.
+6. **Bruges Office på nettet i Chrome eller Edge**, så tag stilling til browserens krav om lokal netværksadgang. Se [Office på nettet: lokal netværksadgang](#office-på-nettet-lokal-netværksadgang-i-chrome-og-edge).
+
+## Office på nettet: lokal netværksadgang i Chrome og Edge
+
+Chrome (fra version 142) og Edge (fra version 143) kræver en tilladelse, før en side fra internettet må kalde adresser på din egen maskine (fx `http://127.0.0.1:11434`) eller på det lokale netværk (fx `192.168.1.20` eller `llm.firma.local`). Browserne kalder det *Local Network Access*. Det rammer MIAI, når add-in'et er hostet (vej B eller central udrulning) og bruges i Office på nettet: add-in'et ligger på en offentlig adresse og kalder modellen lokalt.
+
+MIAI App i skrivebordsudgaven af Office er ikke berørt; dér hentes task pane fra maskinen selv. Om det hostede add-in bliver spurgt i skrivebordsudgaven (WebView2), er ikke afklaret endnu.
+
+Tilladelsen erstatter ikke CORS: værktøjet skal stadig tillade add-in'ets adresse (se [vej B](#b-hostet-add-in-uden-app)).
+
+### Som bruger
+
+- **Første gang** add-in'et kalder modellen, spørger browseren, om siden må få adgang til apps på enheden eller enheder på dit lokale netværk (ordlyden afhænger af browser og version). Vælg **Tillad**. MIAI viser forbindelsen efter højst 15 sekunder, eller når du trykker **Søg igen** under Indstillinger.
+- **Har du valgt Bloker**, eller er tilladelsen afvist af anden grund, viser MIAI statussen *Blokeret af browseren* og beskeden "Browseren blokerer adgangen til din lokale model." i stedet for den almindelige forbindelsesfejl. Sådan fortryder du:
+  1. Klik på ikonet til venstre for adressen øverst i browseren, og åbn **Webstedsindstillinger** (Edge: **Tilladelser for dette websted**).
+  2. Sæt tilladelsen til lokalt netværk til **Tillad**. Nyere versioner har to tilladelser: én til apps på enheden (maskinen selv, fx Ollama) og én til det lokale netværk.
+  3. Genindlæs siden.
+- **Skriver MIAI, at siden, add-in'et vises i, ikke giver add-in'et lov**, har Office på nettet ikke givet tilladelsen videre til add-in'et. Det kan ikke ændres i browserens indstillinger. Brug skrivebordsudgaven af Office (fx med MIAI App), eller spørg din administrator.
+- Ældre browsere og Office's indbyggede webviews oplyser ikke tilladelsen. Dér viser MIAI den almindelige forbindelsesfejl som hidtil.
+
+### Som administrator
+
+Chrome og Edge har politikker, der fritager udvalgte websteder for kravet, så brugerne ikke bliver spurgt og ikke kan blokere:
+
+| Politik | Fritager kald til | Chrome fra version |
+|---|---|---|
+| `LocalNetworkAccessAllowedForUrls` | både maskinen selv og det lokale netværk | 139 |
+| `LoopbackNetworkAllowedForUrls` | maskinen selv (`127.0.0.1`, `localhost`) | 146 |
+| `LocalNetworkAllowedForUrls` | det lokale netværk | 146 |
+
+- Værdien er en liste med URL-mønstre, fx `https://miai.firma.dk`. Brug ikke `*`: det fritager alle websteder. Edge har politikker med samme navne.
+- De tilsvarende `…BlockedForUrls`-politikker har forrang. Står et websted dér, kan brugeren ikke selv tillade det.
+- `LocalNetworkAccessRestrictionsTemporaryOptOut` slår kravet fra for alle websteder. Den er midlertidig og fjernes igen af browserne, så brug den ikke som løsning.
+- **Hvilken adresse skal på listen?** Ifølge Microsofts dokumentation gælder politikken den side, der står i adresselinjen, og en indlejret ramme skal desuden have tilladelsen givet videre af siden uden om. I Office på nettet er add-in'et en ramme inde i Office-siden. Det er derfor sandsynligvis Office-sidens adresse (den, brugerne ser i adresselinjen), der skal på listen, og det afhænger af Office, om add-in'et får tilladelsen videre.
+- **Add-in og model på det interne net** (central udrulning, fx `https://miai.firma.local` og `https://llm.firma.local`): kald mellem to adresser på det lokale netværk kræver ingen tilladelse, men Office-siden henter selve add-in'et fra det lokale netværk, og det er også omfattet. Blokeres det, indlæses add-in'et slet ikke, og MIAI kan ikke vise en besked. Det samme gælder MIAI App brugt i Office på nettet, hvor task pane hentes fra `https://localhost`.
+- Der skal ikke sættes særlige svar-headere på modelserveren eller i MIAI Bridge. Kravet afgøres af tilladelsen eller politikken, ikke af headeren `Access-Control-Allow-Private-Network` fra den ældre mekanisme (Private Network Access).
+
+Microsoft har ingen vejledning om kravet for Office-add-ins. Punkterne om Office på nettet er udledt af Chromes og Edges generelle regler og er endnu ikke afprøvet i Office på nettet. Afprøv derfor i jeres eget miljø før udrulning; tjeklisten står i [UDVIKLING.md](UDVIKLING.md#fase-0--manuel-testliste).
 
 ## Fejlfinding
 
 | Symptom | Løsning |
 |---|---|
 | Gul badge / "CORS"-fejl i fejlbeskeden | Værktøjet tillader ikke kald fra add-in'ets adresse. Ollama: `OLLAMA_ORIGINS` (se Installation, vej B). LM Studio: "Enable CORS". vLLM: `--allowed-origins`. Alternativt brug bridgen, som kører uden CORS. |
+| Status *Blokeret af browseren* / "Browseren blokerer adgangen til din lokale model." | Chrome eller Edge har afvist add-in'ets adgang til lokale adresser. Se [Office på nettet: lokal netværksadgang](#office-på-nettet-lokal-netværksadgang-i-chrome-og-edge). |
 | "Endpoint er ikke tilladt af politikken." | Endpointet ligger uden for *Tilladte hosts*. Tilføj hosten (fx `llm.firma.local`) og **Gem** – medmindre en maskinpolitik låser feltet. Se [Brug en intern server](#brug-en-intern-server). |
 | Rød badge "MIAI Bridge svarer ikke" | Bridgen kører ikke. Start MIAI App (ikonet skal ligge i menulinjen eller ved uret). Kører du bridgen fra kildekoden: `npm start`, og brug dit personlige manifest (stien vises ved start). |
-| Ingen modeller i udfyldningsfeltet / "Test forbindelse" fejler | Kører værktøjet på den rigtige port? Prøv `curl http://127.0.0.1:11434/v1/models`. |
+| Ingen modeller i udfyldningsfeltet / "Test forbindelse" fejler | Vælg **Indstillinger → Fejlsøg forbindelsen**: den viser, hvilket led der fejler, og hvad du gør ved det. Kører værktøjet på den rigtige port? Prøv `curl http://127.0.0.1:11434/v1/models`. |
 | Svarene er langsomme, og modellen "tænker" længe først | Sæt **Tænkning** til **Fra** under Indstillinger → Svar. Det virker med modeller, der kan begge dele (fx Qwen3); rene tænke-modeller tænker altid. |
 | "Modellen svarede ikke i tide" | Modellen var tavs længere end endpointens **Timeout** (standard 5 min). Det sker typisk med store dokumenter på langsom hardware, før modellen begynder at svare. Hæv den under Indstillinger → endpointens **Avanceret** → **Timeout** (op til 30 min), eller vælg en mindre model. |
 | Formel giver `#NAME?` efter indsættelse | Modellen brugte et funktionsnavn, din Excel ikke kender. Ret formelen manuelt eller klik **Fortryd**. |
 | Indstillinger genværrer ikke | Direkte tilstand gemmer i `localStorage`; nogle Mac-bygninger rydder den. Start på ny og gem igen, eller brug bridgen (gemmer i `config.json`). |
-| `=MIAI.ASK(` kendes ikke i arket (`#NAME?`), eller cellen bliver stående på `#BUSY!` | Genstart Excel, og åbn MIAI-panelet. Viser Indstillinger ikke **Excel-funktioner**, har Office et ældre manifest: opdatér MIAI App, eller hent det hostede manifest igen. Har maskinen haft en anden MIAI-installation (fx både MIAI App og det hostede add-in), kan Excel huske den gamle: luk Excel, og ryd funktionscachen som beskrevet i [UDVIKLING.md](UDVIKLING.md#skift-mellem-manifester-med-funktionerne). |
+| `=MIAI.ASK(` kendes ikke i arket (`#NAME?`), eller cellen bliver stående på `#BUSY!` | Genstart Excel, og åbn MIAI-panelet. Vælg **Indstillinger → Fejlsøg forbindelsen**: sidste trin viser, om funktionerne er registreret, og om de kan kalde modellen. Viser Indstillinger ikke **Excel-funktioner**, har Office et ældre manifest: opdatér MIAI App, eller hent det hostede manifest igen. Har maskinen haft en anden MIAI-installation (fx både MIAI App og det hostede add-in), kan Excel huske den gamle: luk Excel, og ryd funktionscachen som beskrevet i [UDVIKLING.md](UDVIKLING.md#skift-mellem-manifester-med-funktionerne). |
 | Task pane åbner ikke | Genstart Office efter sideload. Fjern evt. add-in'et (Indsæt → Tilføjelser → …) og sideload igen. |
 
 ## Se også

@@ -213,10 +213,13 @@ export function TasksTab() {
     try {
       await api.deleteUserTask(id);
       if (form?.id === id) setForm(undefined);
-      void refresh();
+      // En tidligere besked ("Gemt." eller en fejl fra et forrige forsøg) gælder ikke længere.
+      setMsg(undefined);
     } catch (e) {
       setMsg({ intent: "error", text: (e as Error).message });
     }
+    // Også efter en fejl: findes opgaven ikke længere (404), skal den ud af listen.
+    void refresh();
   };
 
   /** Importér en fil: udfyld redigeringsfeltet, så brugeren kan gennemse og gemme. */

@@ -237,6 +237,40 @@ describe("regnearksfunktionen =MIAI.ASK() (cell-ask, #80)", () => {
   });
 });
 
+describe("forbindelsestjekket (connection-test, #101)", () => {
+  const tools = { specs: [{ type: "function" as const, function: { name: "web_search", description: "", parameters: {} } }], run: async () => "resultat" };
+  const policy = Policy.parse({ webSearch: true });
+  const settings = { webSearch: true, thinking: "on", maxTokens: 4_096 };
+
+  it("sender kun den faste prompt: hverken dokumentindhold eller kalderens prompt kommer med", async () => {
+    await run(
+      "connection-test",
+      { context: { host: "word", text: "FORTROLIGT INDHOLD" }, params: { prompt: "HEMMELIG PROMPT" } },
+      {},
+      { ...settings, tools, policy },
+    );
+    const sent = JSON.stringify(bodies[0].messages);
+    expect(sent).not.toContain("FORTROLIGT");
+    expect(sent).not.toContain("HEMMELIG");
+    expect(bodies[0].messages).toEqual([
+      { role: "system", content: "This is a connection test. Reply with only the word OK." },
+      { role: "user", content: "OK?" },
+    ]);
+  });
+
+  it("uden værktøjer og tænkning og med et kort svar, uanset indstillingerne", async () => {
+    await run("connection-test", { context: { host: "excel", text: "" }, params: { prompt: "ok" } }, {}, { ...settings, tools, policy });
+    expect(bodies[0].tools).toBeUndefined();
+    expect(bodies[0]).toMatchObject({ temperature: 0, max_tokens: 64, think: false, reasoning_effort: "none" });
+  });
+
+  it("vises ikke under Handlinger i noget program", () => {
+    expect(getTask("connection-test")!.hosts).toEqual([]);
+    expect(getTask("connection-test")!.internal).toBe(true);
+    for (const host of ["word", "excel", "powerpoint", "outlook"] as const) expect(tasksForHost(host).some((t) => t.id === "connection-test")).toBe(false);
+  });
+});
+
 describe("audit-log for cellekald (#80)", () => {
   const entry = (ts: string, extra: Partial<AuditEntry> = {}): AuditEntry => ({
     ts,

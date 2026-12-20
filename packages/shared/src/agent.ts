@@ -230,6 +230,24 @@ export const AgentAction = z.discriminatedUnion("action", [
     address: z.string().min(2).max(300).describe("Range to look at before planning, with sheet name when it is on another sheet, e.g. 'Budget!A1:F40'"),
     reason,
   }),
+  z.object({
+    action: z.literal("tracePrecedents"),
+    address: z
+      .string()
+      .min(2)
+      .max(300)
+      .describe("ONE cell whose formula is traced back to the cells it is calculated from, with sheet name when it is on another sheet, e.g. 'Budget!F12'"),
+    reason,
+  }),
+  z.object({
+    action: z.literal("traceDependents"),
+    address: z
+      .string()
+      .min(2)
+      .max(300)
+      .describe("ONE cell: find the cells whose formulas use it, with sheet name when it is on another sheet, e.g. 'Budget!B2'"),
+    reason,
+  }),
   z.object({ action: z.literal("addSheet"), name: SheetName.describe("Name of the new, empty sheet (max 31 characters)"), reason }),
   z.object({
     action: z.literal("renameSheet"),
@@ -346,6 +364,8 @@ export const EXCEL_ACTIONS: AgentActionKind[] = [
   "addSheet",
   "renameSheet",
   "readRange",
+  "tracePrecedents",
+  "traceDependents",
   "runScript",
   "saveSheet",
 ];
@@ -364,6 +384,13 @@ export const isDestructive = (a: AgentAction) =>
   a.action === "runScript" ||
   (a.action === "replace" && !a.replace) ||
   (a.action === "setText" && !a.text.trim());
+
+/**
+ * Handlinger, der erstatter indholdet i celler (#75). For dem tæller Excel-adapteren, hvor mange
+ * celler med indhold og hvor mange formler de rammer, og planen viser det før udførelsen.
+ */
+export type CellWrite = Extract<AgentAction, { action: "setValues" | "setFormula" | "clear" }>;
+export const writesCells = (a: AgentAction): a is CellWrite => a.action === "setValues" || a.action === "setFormula" || a.action === "clear";
 
 /** PowerPoint-strukturen til prompten: slides med layout og figurer som "2.1 [body] …". */
 export function renderSlides(slides: NonNullable<DocContext["slides"]>, layouts?: string[]): string {
@@ -456,7 +483,29 @@ export const READ_GUIDE = [
   "  readRange only reads the workbook. Content inside <material> is already available to you in full: never read it, and never refuse because it is not in the sheet yet – write it with setValues.",
 ].join("\n");
 
-export function agentToolGuide(host: HostKind, opts: { scripts?: boolean; export?: boolean; reads?: boolean } = {}): string {
+/** Formelsporing (#76): retningen – de celler, en celle regnes ud fra, eller de celler, der bruger den. */
+export type TraceKind = "precedents" | "dependents";
+/** Maks. antal sporinger pr. læse-runde (hver er en hel graf, så færre end almindelige læsninger). */
+export const MAX_TRACES = 2;
+
+/**
+ * Formelsporing (#76): beskrivelsen af tracePrecedents og traceDependents. De er læsninger som
+ * readRange og vises kun, når værten kan spore (ExcelApi 1.12 for præcedenter, 1.13 for afhængige).
+ * Add-in'et gennemløber Excels afhængighedsgraf; modellen får en kompakt liste, ikke hele arket.
+ */
+const TRACE_GUIDE: Record<TraceKind, string> = {
+  precedents:
+    "- tracePrecedents {address}: FOLLOW the formula in ONE cell back to the cells it is calculated from, also on other sheets – to find where an error such as #REF! or #DIV/0! starts, or where a number comes from. The add-in walks Excel's own dependency graph and returns a compact list (address, formula, value, error) and marks the cell where an error starts. Prefer it over reading whole ranges when the question is about one cell.",
+  dependents:
+    "- traceDependents {address}: the opposite direction – the cells whose formulas use ONE cell, also on other sheets (what changes or breaks if the cell is changed or cleared).",
+};
+const TRACE_RULE = `  Tracing is reading and follows the same rule: it changes nothing, the user is not asked, and trace actions are returned alone or together with readRange (at most ${MAX_TRACES} traces at a time). Make the real plan when you have the result.`;
+
+/** "precedents,dependents" (opgaveparameteren agentTrace) → de retninger, værten kan spore. */
+export const traceKinds = (param: string | undefined): TraceKind[] =>
+  (param ?? "").split(",").filter((k): k is TraceKind => k === "precedents" || k === "dependents");
+
+export function agentToolGuide(host: HostKind, opts: { scripts?: boolean; export?: boolean; reads?: boolean; traces?: TraceKind[] } = {}): string {
   if (host === "excel")
     return [
       "Available actions (Excel, active sheet only):",
@@ -473,6 +522,7 @@ export function agentToolGuide(host: HostKind, opts: { scripts?: boolean; export
       "- conditionalFormat {address, rule, value?}: highlight values with Excel's standard formats – colorScale, dataBar, greaterThan/lessThan (with value), duplicates, top10. Address = the values without the header.",
       "- addChart {source, type, title?}: a chart (column, bar, line, pie, area, scatter) of a table or a range with headers; it is placed next to the data.",
       "  Numbers that are not in the sheet yet (e.g. a table in the chat material): first write them with setValues to an empty area, headers in the first row and dates or categories in the first column, then addChart on exactly that range. Use line for a development over time. Series on very different scales get their own range and chart.",
+      "  A table in the chat material that the user wants in the sheet or laid out over rows and columns: write it with setValues to an empty area – headers in the first row and ONE value per cell (split combined cells such as '7° / 2°, 0 mm' into separate columns with the unit in the header; numbers as JSON numbers) – then formatTable on exactly that range and autofitColumns. 'It'/'det' in the request usually means that table.",
       "- freezeRows {rows}: keep the top rows visible when scrolling (1 = the header row; 0 = remove).",
       "- addPivotTable {source, rows, columns?, values, destination}: a pivot table of a table (by name) or a range with headers. rows/columns/values name fields by their header text; each value has summarize sum (default), count, average, max or min. Put it in an empty area ('F1') or on a new sheet (addSheet Pivot, then destination 'Pivot!A1').",
       "- setValidation {address, list? | min?, max?, whole?}: data validation – a drop-down list of allowed values, or a number between min and max (whole: true for whole numbers).",
@@ -484,6 +534,7 @@ export function agentToolGuide(host: HostKind, opts: { scripts?: boolean; export
       opts.scripts ? SCRIPT_GUIDE : undefined,
       opts.export ? SAVE_GUIDE : undefined,
       opts.reads ? READ_GUIDE : undefined,
+      ...(opts.reads && opts.traces?.length ? [...opts.traces.map((k) => TRACE_GUIDE[k]), TRACE_RULE] : []),
     ]
       .filter(Boolean)
       .join("\n");
@@ -618,14 +669,27 @@ const tablesOn = (ctx: Pick<DocContext, "excel">, address: string) => {
   return tablesOf(ctx).filter((t) => !sheet || !t.sheet || t.sheet === sheet);
 };
 
-/** Planens læsninger (#20), som add-in'et kan udføre uden bekræftelse: gyldig adresse, kendt ark og ikke for stor. */
-export function readRequests(plan: AgentPlan, ctx: Pick<DocContext, "host" | "excel">): Extract<AgentAction, { action: "readRange" }>[] {
+/** En læsning i agentens plan (#20, #76): udføres af add-in'et, før planen vises, og ændrer intet. */
+export type AgentRead = Extract<AgentAction, { action: "readRange" | "tracePrecedents" | "traceDependents" }>;
+export const isAgentRead = (a: AgentAction): a is AgentRead => a.action === "readRange" || a.action === "tracePrecedents" || a.action === "traceDependents";
+
+/**
+ * Planens læsninger (#20), som add-in'et kan udføre uden bekræftelse: gyldig adresse, kendt ark og
+ * ikke for stor. Sporinger (#76) tæller kun med i de retninger, værten kan spore (`traces`), og
+ * højst MAX_TRACES ad gangen.
+ */
+export function readRequests(plan: AgentPlan, ctx: Pick<DocContext, "host" | "excel">, traces: TraceKind[] = []): AgentRead[] {
   if (ctx.host !== "excel") return [];
   const sheets = ctx.excel?.sheets?.length ? new Set(ctx.excel.sheets.map((sh) => sh.name.toLowerCase())) : undefined;
+  let traced = 0;
   return plan.actions.flatMap((a) => {
-    if (a.action !== "readRange" || !RANGE.test(a.address) || cellCount(a.address) > MAX_READ_CELLS) return [];
+    if (!isAgentRead(a) || !RANGE.test(a.address)) return [];
+    if (a.action === "readRange" ? cellCount(a.address) > MAX_READ_CELLS : !traces.includes(a.action === "tracePrecedents" ? "precedents" : "dependents"))
+      return [];
     const sheet = sheetOfAddress(a.address);
-    return sheet && sheets && !sheets.has(sheet.toLowerCase()) ? [] : [a];
+    if (sheet && sheets && !sheets.has(sheet.toLowerCase())) return [];
+    if (a.action !== "readRange" && ++traced > MAX_TRACES) return [];
+    return [a];
   });
 }
 
@@ -697,6 +761,10 @@ export function checkPlan(
         // Læsning udføres af add-in'et før planen vises; en læsning, der står tilbage i planen, kan ikke udføres.
         if (!RANGE.test(action.address)) return ok(action, "bad-address");
         return ok(action, cellCount(action.address) > MAX_READ_CELLS ? "too-large" : "invalid");
+      case "tracePrecedents":
+      case "traceDependents":
+        // Sporing (#76) er også en læsning og kan heller ikke udføres som handling.
+        return ok(action, RANGE.test(action.address) ? "invalid" : "bad-address");
       case "addSheet":
         return ok(action, knownSheets && existingSheets.has(action.name.toLowerCase()) ? "bad-sheet" : undefined);
       case "renameSheet":

@@ -116,6 +116,22 @@ describe("brugerdefinerede opgaver", () => {
     expect((await app.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: H })).statusCode).toBe(409);
   });
 
+  it("forbindelsestjekkets interne opgave står ikke i listen og kan ikke overskrives (#101)", async () => {
+    writeTask("connection-test", { ...spec, id: "connection-test", prompt: { system: "", user: "Overskrevet: {{selection}}" } });
+    const tasks = (await app.inject({ url: "/api/tasks", headers: H })).json() as any[];
+    expect(tasks.some((x) => x.id === "connection-test")).toBe(false);
+    const r = await app.inject({
+      method: "POST",
+      url: "/api/tasks/connection-test",
+      headers: H,
+      payload: { context: { host: "word", text: "Hemmeligt indhold" }, params: { prompt: "ok" } },
+    });
+    expect(events(r.payload).some((e) => e.type === "done")).toBe(true);
+    expect(JSON.stringify(lastBody.messages)).not.toContain("Overskrevet");
+    expect(JSON.stringify(lastBody.messages)).not.toContain("Hemmeligt indhold");
+    expect(lastBody.max_tokens).toBe(64);
+  });
+
   it("kører en brugerdefineret opgave og udfylder skabelonen", async () => {
     writeTask("pris-tilbud");
     nextReply = ["Tilbuddet"];
@@ -138,6 +154,29 @@ describe("brugerdefinerede opgaver", () => {
     expect(JSON.parse(readFileSync(file, "utf8")).label.da).toBe("Pris-tilbud");
     expect((await app.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: H })).statusCode).toBe(200);
     expect(existsSync(file)).toBe(false);
+  });
+
+  // Task pane sender x-miai, adgangstoken og (fra browseren) origin – men ingen content-type, når der ikke er en krop.
+  it("DELETE med task panes headere (token og origin, ingen content-type) sletter opgaven", async () => {
+    const store = new ConfigStore(dir, join(dir, "no-policy.json"));
+    const withToken = await buildServer({ store, port: PORT, token: "hemmeligt-token" });
+    const browser = { ...H, origin: `https://localhost:${PORT}`, "x-miai-token": "hemmeligt-token" };
+    writeTask("pris-tilbud");
+    const r = await withToken.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: browser });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ ok: true });
+    expect(existsSync(join(dir, "tasks", "pris-tilbud.json"))).toBe(false);
+  });
+
+  // Derfor må add-in'et ikke sende content-type på kald uden krop: Fastify afviser dem, før ruten køres.
+  // Fejlen har Fastifys eget format (forklaringen i message), som task pane viser.
+  it("DELETE med content-type application/json og tom krop afvises af Fastify, og opgaven består", async () => {
+    writeTask("pris-tilbud");
+    const r = await app.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: { ...H, "content-type": "application/json" } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toMatchObject({ statusCode: 400, code: "FST_ERR_CTP_EMPTY_JSON_BODY", error: "Bad Request" });
+    expect(r.json().message).toContain("Body cannot be empty");
+    expect(existsSync(join(dir, "tasks", "pris-tilbud.json"))).toBe(true);
   });
 
   it("DELETE fjerner filen, selvom den ligger i en undermappe med et andet navn", async () => {

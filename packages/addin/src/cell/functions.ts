@@ -1,5 +1,6 @@
-import { CELL_ASK_TASK, chosenModel, type Settings, type TaskEvent } from "@miai/shared";
+import { CELL_ASK_TASK, chosenModel, instructionsBlock, type Settings } from "@miai/shared";
 import type { Backend } from "../backend";
+import { askConnectionTest, ConnectionTestError, type TestAnswer } from "../connectionTest";
 import { makeT, type T } from "../i18n";
 import { CellCache, queryKey } from "./cache";
 import { CellCanceled, CellQueue, CellStopped, type QueueState } from "./queue";
@@ -64,6 +65,11 @@ const MODELS_TTL_MS = 30_000;
 export interface CellRuntime {
   ask(prompt: unknown, input: unknown, optimized: unknown, model: unknown, invocation?: CellInvocation): Promise<string | number>;
   models(): Promise<string[][]>;
+  /**
+   * Forbindelsestjekket (#101): tjekkets faste testkald gennem samme vej som en celle – backend,
+   * indstillinger og kø – men uden om cachen. Fejler med den fejl, en celle ville vise.
+   */
+  selfTest(model?: string, signal?: AbortSignal): Promise<TestAnswer>;
   /** Stopper alle kald i gang og i kø. */
   stop(): number;
   readonly state: QueueState;
@@ -74,7 +80,7 @@ export interface CellRuntime {
 
 export function createCellRuntime(backendReady: Backend | Promise<Backend>, cache = new CellCache(), readyTimeoutMs = READY_TIMEOUT_MS): CellRuntime {
   let settingsAt = 0;
-  let settings: { settings: Settings; baseUrl: string } | undefined;
+  let settings: { settings: Settings; baseUrl: string; instructions: string } | undefined;
   let modelsAt = 0;
   let modelList: string[] | undefined;
   let concurrency = 2;
@@ -84,9 +90,10 @@ export function createCellRuntime(backendReady: Backend | Promise<Backend>, cach
 
   const loadSettings = async (backend: Backend) => {
     if (settings && Date.now() - settingsAt < SETTINGS_TTL_MS) return settings;
-    const s = (await backend.settings()).settings;
+    const { settings: s, policy } = await backend.settings();
     const ep = s.endpoints.find((e) => e.id === s.activeEndpoint) ?? s.endpoints[0];
-    settings = { settings: s, baseUrl: ep?.baseUrl ?? "" };
+    // De faste instruktioner for Excel (#78) afgør også svaret: ændres de, er det en ny forespørgsel.
+    settings = { settings: s, baseUrl: ep?.baseUrl ?? "", instructions: instructionsBlock("excel", policy?.instructions, s.instructions) ?? "" };
     settingsAt = Date.now();
     concurrency = s.cellConcurrency;
     return settings;
@@ -104,8 +111,10 @@ export function createCellRuntime(backendReady: Backend | Promise<Backend>, cach
     return modelList;
   };
 
+  let selfTests = 0;
+
   /** Fejl fra motoren → den fejl, cellen skal vise. */
-  const fromEvent = (t: T, e: Extract<TaskEvent, { type: "error" }>): CellError => {
+  const fromEvent = (t: T, e: { code?: string; message: string }): CellError => {
     switch (e.code) {
       case "POLICY":
         return new CellError("na", t("cellPolicy"));
@@ -119,6 +128,16 @@ export function createCellRuntime(backendReady: Backend | Promise<Backend>, cach
       default:
         return new CellError("value", e.message.slice(0, 250));
     }
+  };
+
+  /** Enhver fejl undervejs → den fejl, cellen skal vise. */
+  const toCellError = (t: T, err: unknown): CellError => {
+    if (err instanceof CellError) return err;
+    // Stoppet af brugeren eller afbrudt af Excel: resultatet bruges ikke, men løftet skal afsluttes.
+    if (err instanceof CellStopped || err instanceof CellCanceled) return new CellError("na", t("cellStopped"));
+    if (err instanceof ConnectionTestError) return fromEvent(t, err);
+    if ((err as { code?: string })?.code === "TOKEN") return new CellError("na", t("cellUnreachable"));
+    return new CellError("na", (err as Error)?.message?.slice(0, 250) || t("cellUnreachable"));
   };
 
   const callModel = async (
@@ -155,7 +174,7 @@ export function createCellRuntime(backendReady: Backend | Promise<Backend>, cach
       try {
         const notReady = () => new CellError("na", t("cellNotReady"));
         const backend = await within(backendReady, readyTimeoutMs, notReady);
-        const { settings: s, baseUrl } = await within(loadSettings(backend), readyTimeoutMs, notReady);
+        const { settings: s, baseUrl, instructions } = await within(loadSettings(backend), readyTimeoutMs, notReady);
         t = makeT(s.uiLanguage);
 
         const prompt = inputToText(promptArg).trim();
@@ -165,7 +184,7 @@ export function createCellRuntime(backendReady: Backend | Promise<Backend>, cach
         const optimized = optimizedArg === true || optimizedArg === 1 || String(optimizedArg ?? "").toLowerCase() === "true";
         const model = inputToText(modelArg).trim() || undefined;
 
-        const key = await queryKey({ endpoint: baseUrl, model: model ?? chosenModel(s, CELL_ASK_TASK) ?? "", optimized, prompt, input });
+        const key = await queryKey({ endpoint: baseUrl, model: model ?? chosenModel(s, CELL_ASK_TASK) ?? "", optimized, prompt, input, instructions });
         const cached = cache.get(key);
         if (cached !== undefined) return toCellValue(cached);
         // Mens formlen skrives, kaldes modellen ikke.
@@ -187,13 +206,28 @@ export function createCellRuntime(backendReady: Backend | Promise<Backend>, cach
         cache.set(key, answer);
         return toCellValue(answer);
       } catch (err) {
-        if (err instanceof CellError) throw err;
-        if (err instanceof CellStopped) throw new CellError("na", t("cellStopped"));
-        // Afbrudt af Excel: resultatet bruges ikke, men løftet skal afsluttes.
-        if (err instanceof CellCanceled) throw new CellError("na", t("cellStopped"));
-        const code = (err as { code?: string })?.code;
-        if (code === "TOKEN") throw new CellError("na", t("cellUnreachable"));
-        throw new CellError("na", (err as Error)?.message?.slice(0, 250) || t("cellUnreachable"));
+        throw toCellError(t, err);
+      }
+    },
+
+    async selfTest(model, signal) {
+      let t = makeT("da");
+      try {
+        const notReady = () => new CellError("na", t("cellNotReady"));
+        const backend = await within(backendReady, readyTimeoutMs, notReady);
+        const { settings: s } = await within(loadSettings(backend), readyTimeoutMs, notReady);
+        t = makeT(s.uiLanguage);
+        let answer: TestAnswer | undefined;
+        // Egen nøgle pr. kald: testen må hverken dele kald med en celle eller hente et gammelt svar.
+        const ticket = queue.enqueue(`selftest:${++selfTests}`, async (sig) => {
+          answer = await askConnectionTest(backend, "excel", model, sig);
+          return answer.text;
+        });
+        signal?.addEventListener("abort", ticket.cancel, { once: true });
+        await ticket.promise;
+        return answer!;
+      } catch (err) {
+        throw toCellError(t, err);
       }
     },
 

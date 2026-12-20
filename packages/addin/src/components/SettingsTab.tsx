@@ -45,6 +45,7 @@ import {
   Delete20Regular,
   Globe20Regular,
   History20Regular,
+  Notepad20Regular,
   PlugConnected20Regular,
   Save20Regular,
   Search20Regular,
@@ -57,11 +58,13 @@ import { useBackend } from "../backend";
 import { ui } from "../theme";
 import { useI18n } from "../i18n";
 import { SetupGuide } from "./SetupGuide";
+import { ConnectionCheck } from "./ConnectionCheck";
 import { CellSection, cellFunctionsAvailable } from "./CellFunctions";
 import type { HostAdapter } from "../hosts";
 import { ModelContext } from "./ModelContext";
 import { TaskModels } from "./TaskModels";
 import { KnowledgeSection } from "./KnowledgeSection";
+import { InstructionsSection } from "./InstructionsSection";
 
 /** Kendte værktøjer (fælles liste i shared, #4) + "Andet" til alt andet. */
 const PRESETS: KnownTool[] = [...KNOWN_TOOLS, { id: "custom", name: "Andet / Other", baseUrl: "http://127.0.0.1:8000/v1", structuredOutput: "none" }];
@@ -464,6 +467,8 @@ export function SettingsTab({
               </Button>
               {testing && <Spinner size="tiny" />}
             </div>
+            {/* Hvor stopper kæden fra panelet til modellen? (#101) */}
+            <ConnectionCheck host={adapter?.host ?? "unknown"} />
           </AccordionPanel>
         </AccordionItem>
 
@@ -681,6 +686,16 @@ export function SettingsTab({
           </AccordionPanel>
         </AccordionItem>
 
+        {/* --- Faste instruktioner pr. program (#78) --------------------------------------- */}
+        <AccordionItem value="instructions" className={s.section}>
+          <AccordionHeader icon={<Notepad20Regular />} size="large">
+            {t("secInstructions")}
+          </AccordionHeader>
+          <AccordionPanel className={s.panel}>
+            <InstructionsSection settings={settings} setSettings={setSettings} policy={policy} host={adapter?.host} />
+          </AccordionPanel>
+        </AccordionItem>
+
         {/* --- Viden fra mine mapper (F15) ------------------------------------------------ */}
         <AccordionItem value="knowledge" className={s.section}>
           <AccordionHeader icon={<BookSearch20Regular />} size="large">
@@ -733,7 +748,15 @@ export function SettingsTab({
         {unverified && !unverified.ok && (
           <MessageBar intent="warning">
             <MessageBarBody>
-              {t(unverified.reason === "cors" ? "saveCors" : unverified.reason === "absent" ? "saveAbsent" : "saveHttp")}{" "}
+              {t(
+                unverified.reason === "blocked"
+                  ? "lnaTitle"
+                  : unverified.reason === "cors"
+                    ? "saveCors"
+                    : unverified.reason === "absent"
+                      ? "saveAbsent"
+                      : "saveHttp",
+              )}{" "}
               <Caption1>{unverified.message}</Caption1>
             </MessageBarBody>
             <MessageBarActions>

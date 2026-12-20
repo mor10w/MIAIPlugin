@@ -1,5 +1,6 @@
 import type {
   AgentAction,
+  AgentRead,
   ApplyMode,
   DesignPlan,
   DiagramResult,
@@ -9,6 +10,7 @@ import type {
   GrammarResult,
   HostKind,
   SlidesResult,
+  TraceKind,
 } from "@miai/shared";
 import type { DocRef } from "../refs";
 
@@ -45,6 +47,21 @@ export interface AgentOutcome extends ApplyOutcome {
   undoKind: "tracked" | "snapshot" | "cells" | "slides" | "text" | "script";
   /** Kodetilstand: scriptet fejlede (og er rullet tilbage) – fejlen og koden kan sendes til modellen. */
   retry?: { error: string; code: string };
+  /**
+   * Excel (#75): de ændrede celler er markeret med en fyldfarve. Kaldet fjerner markeringen og giver
+   * cellerne deres fyld tilbage. Fortryd fjerner den også.
+   */
+  unmark?: () => Promise<void>;
+  /** Excel (#75): udførelsen er ét trin i Excels egen fortryd (ExcelApi 1.20), så ét Ctrl+Z fjerner det hele. */
+  nativeUndo?: boolean;
+}
+
+/** Excel (#75): hvor meget eksisterende indhold en handling vil overskrive. */
+export interface Overwrite {
+  /** Ikke-tomme celler, der får nyt indhold eller ryddes. */
+  cells: number;
+  /** Heraf celler med en formel. */
+  formulas: number;
 }
 
 export interface DesignOutcome {
@@ -64,6 +81,11 @@ export interface AgentOptions {
   scripts?: boolean;
   /** Excel: eksport af et ark som .xlsx (tillæg ADR-0012); leveres kun med bridge. Svarer med filens sti. */
   exportSheet?: (data: ExportSheetRequest) => Promise<string>;
+  /**
+   * Excel (#75): kaldes, når markeringen af de ændrede celler er fjernet – af `unmark`, af fortryd
+   * eller fordi en ny udførelse har fjernet den – så knappen til at fjerne den kan skjules.
+   */
+  onUnmarked?: () => void;
 }
 
 export interface ContextOptions {
@@ -77,8 +99,19 @@ export interface ContextOptions {
   overview?: "headers" | "stats";
   /** Word: medtag afsnittene med typografi, liste og tabel (agent-tilstand, kræver WordApi 1.3). */
   structure?: boolean;
+  /**
+   * Word: medtag afsnittene, når hele dokumentet er konteksten, så chatten kan henvise til dem med
+   * en markør (#77, kræver WordApi 1.3). Markørerne tæller med i tegngrænsen.
+   */
+  numbered?: boolean;
   /** Maks. antal tegn tekst (standard MAX_CONTEXT_CHARS; opgaver med map-reduce får mere). */
   maxChars?: number;
+  /**
+   * Excel (#76): spor den markerede formels præcedenter og læg dem i `DocContext.trace`.
+   * "explain" = kun de nærmeste celler (Forklar formel); "error" = hele kæden (Find fejlkilden).
+   * Uden ExcelApi 1.12, eller hvis sporingen fejler, udelades `trace`.
+   */
+  trace?: "explain" | "error";
 }
 
 export interface HostAdapter {
@@ -100,7 +133,18 @@ export interface HostAdapter {
    * Agent i flere trin (#20): læser det, agenten har bedt om (fx celler på et andet ark), uden at
    * ændre noget. Returnerer tekst til modellen. Kun værter, hvor agenten ikke ser hele dokumentet.
    */
-  readForAgent?(reads: { address: string }[], ctx: DocContext): Promise<string>;
+  readForAgent?(reads: AgentRead[], ctx: DocContext): Promise<string>;
+  /**
+   * Formelsporing (#76): de retninger, værten kan spore fra en celle – præcedenter (ExcelApi 1.12)
+   * og afhængige (1.13). Tom liste eller ingen metode = værten kan ikke spore.
+   */
+  traces?(): TraceKind[];
+  /**
+   * Advarsel før overskrivning (#75): læser, hvor mange celler med indhold (og heraf formler) hver
+   * handling vil overskrive i dokumentet, som det er nu. Ændrer intet. Ét svar pr. handling, i samme
+   * rækkefølge; undefined for handlinger, der ikke overskriver noget.
+   */
+  overwrites?(actions: AgentAction[], ctx: DocContext): Promise<(Overwrite | undefined)[]>;
   /**
    * Excel (#80): laver en dropdown med modellerne i den markerede celle, så =MIAI.ASK() kan pege på
    * den som model. Listen kommer fra =MIAI.MODELS() på et skjult hjælpeark. Returnerer cellens adresse.
