@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeEditRequest } from "./editIntent.js";
+import { looksLikeEditRequest, looksLikeLookup } from "./editIntent.js";
 
 describe("looksLikeEditRequest", () => {
   it("genkender danske ændringsord med fleksion", () => {
@@ -118,5 +118,36 @@ describe("omlægning af data (Excel)", () => {
 
   it.each(["Hvad er en pivottabel?", "Hvor mange rækker og kolonner er der?", "What is a pivot table?"])("lader spørgsmålet %s være", (prompt) => {
     expect(looksLikeEditRequest(prompt)).toBe(false);
+  });
+});
+
+describe("looksLikeLookup", () => {
+  it("opslag på nettet – også når de skal ind i dokumentet (regression: de gik til agenten, som ikke kan søge)", () => {
+    for (const p of [
+      "Slå valutakurserne op og sæt dem ind i arket",
+      "Find befolkningstallet for de 5 største byer og skriv tallene i arket",
+      "Find vejrudsigten for Rønne og skriv den i arket",
+      "Hent de seneste aktiekurser for Novo og skriv dem i cellerne",
+      "Søg efter dagens elpriser og skriv dem ind i regnearket",
+      "Find priser på nettet og indsæt dem i tabellen",
+      "Tjek online, hvad en ny bil koster, og skriv det i dokumentet",
+      "Look up the exchange rates and put them into the sheet",
+      "Search for today's news and add a summary",
+    ]) {
+      expect(looksLikeLookup(p), p).toBe(true);
+    }
+  });
+
+  it("arbejde i dokumentet er ikke et opslag", () => {
+    for (const p of [
+      "Find fejlen i formlen i B7",
+      "Find dubletterne i kolonne A og slet dem",
+      "Søg og erstat 'kunde' med 'klient'",
+      "Ændr overskriften til Resumé",
+      "Formatér tallene som kroner",
+      "Indsæt en total-række under tabellen",
+    ]) {
+      expect(looksLikeLookup(p), p).toBe(false);
+    }
   });
 });

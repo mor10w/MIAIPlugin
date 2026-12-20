@@ -30,7 +30,6 @@ const token = (() => {
   }
 })();
 const H: Record<string, string> = { "content-type": "application/json", "x-miai": "1", ...(token ? { "x-miai-token": token } : {}) };
-
 /** Til kald uden indhold: bridgen (Fastify) afviser en tom krop, når content-type er JSON. */
 const H_NO_BODY: Record<string, string> = Object.fromEntries(Object.entries(H).filter(([name]) => name !== "content-type"));
 
@@ -45,8 +44,13 @@ export class BridgeError extends Error {
 }
 
 async function json<T>(res: Response): Promise<T> {
-  const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-  if (!res.ok) throw new BridgeError(body.error ?? `${res.status} ${res.statusText}`, body.code);
+  const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; message?: string; statusCode?: number };
+  if (!res.ok) {
+    // Bridgens egne fejl har forklaringen i "error". Fastifys egne (afvist krop, for stor krop, uventet
+    // fejl i en rute) har den i "message" og kun statusteksten ("Bad Request") i "error".
+    const text = typeof body.statusCode === "number" && body.message ? body.message : body.error;
+    throw new BridgeError(text ?? `${res.status} ${res.statusText}`, body.code);
+  }
   return body as T;
 }
 
@@ -76,7 +80,7 @@ export class BridgeBackend implements Backend {
     await fetch(`/api/user-tasks/${encodeURIComponent(spec.id)}`, { method: "PUT", headers: H, body: JSON.stringify(spec) }).then((r) => json(r));
   }
   async deleteUserTask(id: string) {
-    await fetch(`/api/user-tasks/${encodeURIComponent(id)}`, { method: "DELETE", headers: H }).then((r) => json(r));
+    await fetch(`/api/user-tasks/${encodeURIComponent(id)}`, { method: "DELETE", headers: H_NO_BODY }).then((r) => json(r));
   }
   probe(endpoint: Endpoint) {
     return fetch("/api/probe", { method: "POST", headers: H, body: JSON.stringify({ endpoint }) }).then((r) => json<ProbeResult>(r));

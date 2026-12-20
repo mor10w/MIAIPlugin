@@ -156,6 +156,29 @@ describe("brugerdefinerede opgaver", () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  // Task pane sender x-miai, adgangstoken og (fra browseren) origin – men ingen content-type, når der ikke er en krop.
+  it("DELETE med task panes headere (token og origin, ingen content-type) sletter opgaven", async () => {
+    const store = new ConfigStore(dir, join(dir, "no-policy.json"));
+    const withToken = await buildServer({ store, port: PORT, token: "hemmeligt-token" });
+    const browser = { ...H, origin: `https://localhost:${PORT}`, "x-miai-token": "hemmeligt-token" };
+    writeTask("pris-tilbud");
+    const r = await withToken.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: browser });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ ok: true });
+    expect(existsSync(join(dir, "tasks", "pris-tilbud.json"))).toBe(false);
+  });
+
+  // Derfor må add-in'et ikke sende content-type på kald uden krop: Fastify afviser dem, før ruten køres.
+  // Fejlen har Fastifys eget format (forklaringen i message), som task pane viser.
+  it("DELETE med content-type application/json og tom krop afvises af Fastify, og opgaven består", async () => {
+    writeTask("pris-tilbud");
+    const r = await app.inject({ method: "DELETE", url: "/api/user-tasks/pris-tilbud", headers: { ...H, "content-type": "application/json" } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toMatchObject({ statusCode: 400, code: "FST_ERR_CTP_EMPTY_JSON_BODY", error: "Bad Request" });
+    expect(r.json().message).toContain("Body cannot be empty");
+    expect(existsSync(join(dir, "tasks", "pris-tilbud.json"))).toBe(true);
+  });
+
   it("DELETE fjerner filen, selvom den ligger i en undermappe med et andet navn", async () => {
     const file = join(dir, "tasks", "salg", "tilbud-v2.json");
     mkdirSync(join(dir, "tasks", "salg"), { recursive: true });
