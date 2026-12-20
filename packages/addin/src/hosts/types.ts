@@ -162,11 +162,16 @@ export interface HostAdapter {
    * slides bagefter (kræver PowerPointApi 1.8, så det kan fortrydes).
    */
   applyDesign?(plan: DesignPlan, opts: { replace: boolean; lang: "da" | "en" }): Promise<DesignOutcome>;
+  /**
+   * Word (#105): alle dokumentets afsnit med typografi og tabel, uden tegngrænse, så chatten kan søge
+   * i et dokument, der er for langt til at sendes helt. Ændrer intet. undefined = kan ikke læses.
+   */
+  documentParagraphs?(): Promise<DocContext["paragraphs"] | undefined>;
   /** Kan agentens ændringer udføres som sporede ændringer? */
   agentTracking?(): boolean;
 }
 
-/** Ca. 6-8k tokens. Større dokumenter afkortes (chunking kommer i fase 1). */
+/** Ca. 6-8k tokens. Større dokumenter afkortes – i Word-chatten sendes i stedet de dele, en søgning finder (#105). */
 export const MAX_CONTEXT_CHARS = 24_000;
 
 /** Opgaver, der deler lange tekster op (map-reduce), kan få så meget (≈ 60 sider; DocContext' grænse). */

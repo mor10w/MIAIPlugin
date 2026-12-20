@@ -38,6 +38,7 @@ import type { HostAdapter } from "../hosts";
 import { extractGraphic } from "../svg";
 import { useBackend } from "../backend";
 import { MAX_CHUNKED_CHARS } from "../hosts/types";
+import { agentExcerpts, docEmbedder } from "../docExcerpts";
 import { useI18n } from "../i18n";
 import { CATEGORY_ORDER, taskMeta } from "../taskMeta";
 import { ui, type TaskCategory } from "../theme";
@@ -216,7 +217,7 @@ export function ActionsTab({
       return;
     }
     try {
-      const ctx = await adapter.getContext({
+      let ctx = await adapter.getContext({
         // Forklar formel får de nærmeste præcedenter med, hvor Excel kan levere dem; ellers forklares formlen uden.
         trace: traced ? "error" : task.id === "explain-formula" ? "explain" : undefined,
         // Agenten arbejder på markeringen eller – uden markering – hele dokumentet (#6).
@@ -228,6 +229,15 @@ export function ActionsTab({
         // Opgaver, der deler lange tekster op, kan få meget mere end standardgrænsen.
         maxChars: task.chunking === "map-reduce" ? MAX_CHUNKED_CHARS : undefined,
       });
+      // Et langt Word-dokument (#105): de dele længere nede, der passer til ønsket, kan agenten læse.
+      const request = extra.prompt ?? params.prompt;
+      if (task.id === "agent" && ctx.truncated && adapter.documentParagraphs && request) {
+        const base = ctx;
+        ctx = await adapter
+          .documentParagraphs()
+          .then(async (all) => agentExcerpts(base, request, all, await docEmbedder(api)))
+          .catch(() => base);
+      }
       ctxRef.current = ctx;
       // En formel, der ikke kunne spores (Excel afviste det), giver en forklaring frem for et svar uden grundlag.
       if (traced && ctx.formula && !ctx.trace) {

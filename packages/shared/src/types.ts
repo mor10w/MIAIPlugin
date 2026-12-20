@@ -47,9 +47,26 @@ export const DocContext = z.object({
         table: z.boolean().optional(),
         /** Afsnittet står i en tabelcelle (#24): tabellens nummer i dokumentet, række og kolonne (1 = første). */
         cell: z.object({ table: z.number().int().min(1), row: z.number().int().min(1), col: z.number().int().min(1) }).optional(),
+        /**
+         * Afsnittets nummer i dokumentet, når kun uddrag af et langt dokument sendes (#105). Uden `n`
+         * er nummeret placeringen i listen (1 = første).
+         */
+        n: z.number().int().min(1).max(100_000).optional(),
       }),
     )
     .max(5_000)
+    .optional(),
+  /**
+   * Word-chatten (#105): dokumentet var for langt til at sendes helt, så `paragraphs` er de afsnit,
+   * en søgning fandt til spørgsmålet (med overskrifterne). `paragraphs` = dokumentets antal afsnit med
+   * tekst; `shown` = hvor mange af dem, der er sendt.
+   */
+  excerpt: z
+    .object({
+      paragraphs: z.number().int().min(1).max(1_000_000),
+      shown: z.number().int().min(0).max(5_000),
+      method: z.enum(["keywords", "embeddings", "start"]),
+    })
     .optional(),
   /**
    * Excel, agent-tilstand: tabeller (ListObjects) på arket og kolonnernes talformat, så nye

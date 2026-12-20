@@ -5,6 +5,8 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import fastifyStatic from "@fastify/static";
 import {
   cachedModels,
+  embed,
+  embeddingPrefix,
   Endpoint,
   probeEndpoint,
   modelDetails,
@@ -200,6 +202,53 @@ export async function buildServer({
     if (ep.apiKey === KEY_MASK) ep.apiKey = store.getSettings().endpoints.find((e) => e.id === ep.id)?.apiKey ?? "";
     if (!isUrlAllowed(ep.baseUrl, store.getPolicy())) return reply.code(403).send({ error: "Endpoint ikke tilladt af politikken" });
     return modelDetails(ep, body.data.model, { signal: AbortSignal.timeout(6_000), fresh: true, withSize: true });
+  });
+
+  /**
+   * Embeddings til søgningen i det åbne Word-dokument (#105). Samme model og endpoint som
+   * vidensindekset (ADR-0013) – den aktive endpoint, som politikken tillader – så der kommer ingen ny
+   * udgående adresse. Teksten logges ikke; audit-loggen får kun antal og varighed.
+   */
+  app.post("/api/embed", async (req, reply) => {
+    const body = z.object({ texts: z.array(z.string().max(4_000)).min(1).max(64), kind: z.enum(["query", "document"]) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: z.prettifyError(body.error) });
+    const s = store.getSettings();
+    const model = s.knowledge.embeddingModel;
+    if (!model) return reply.code(409).send({ error: "Ingen embedding-model valgt under Indstillinger → Viden.", code: "NO_EMBEDDINGS" });
+    const ep = store.activeEndpoint();
+    if (!isUrlAllowed(ep.baseUrl, store.getPolicy())) return reply.code(403).send({ error: "Endpoint ikke tilladt af politikken", code: "POLICY" });
+    let host = ep.baseUrl;
+    try {
+      host = new URL(ep.baseUrl).host;
+    } catch {
+      // Ugyldig URL: bruges kun i audit-posten.
+    }
+    const started = Date.now();
+    const prefix = embeddingPrefix(model, body.data.kind);
+    try {
+      const vectors = await embed(
+        ep,
+        model,
+        body.data.texts.map((t) => prefix + t),
+        AbortSignal.timeout(60_000),
+      );
+      if (s.auditLog)
+        await appendAudit(auditFile(store.dir), {
+          ts: new Date().toISOString(),
+          kind: "retrieve",
+          task: "doc-search",
+          host,
+          model,
+          status: "ok",
+          durationMs: Date.now() - started,
+          count: vectors.length,
+        });
+      return { vectors };
+    } catch (err) {
+      if (s.auditLog)
+        await appendAudit(auditFile(store.dir), { ts: new Date().toISOString(), kind: "retrieve", task: "doc-search", host, model, status: "error" });
+      return reply.code(502).send({ error: (err as Error).message, code: (err as UpstreamError).code });
+    }
   });
 
   // --- Hastighed og maskine (#100) -------------------------------------------

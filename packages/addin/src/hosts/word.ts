@@ -52,6 +52,8 @@ const MAX_TABLE_PARAGRAPHS = 1_500;
 /** DocContext' grænser for afsnit: antal og tegn pr. afsnit. */
 const MAX_PARAGRAPHS = 5_000;
 const MAX_PARAGRAPH_CHARS = 20_000;
+/** Søgningen i et langt dokument (#105) læser højst så mange afsnit (≈ 1.000 sider). */
+const MAX_DOCUMENT_PARAGRAPHS = 50_000;
 /** Tabeltypografi til nye tabeller, når dokumentet ikke har en tabel at følge. */
 const DEFAULT_TABLE_STYLE = "GridTable4_Accent1";
 
@@ -111,6 +113,19 @@ export class WordAdapter implements HostAdapter {
       // at vide, at modellen ikke så hele dokumentet.
       const cut = s.cut ? { text: `${text.slice(0, s.chars)}\n[… afkortet]`, truncated: true, originalChars: text.length } : {};
       return { ...plain, ...cut, paragraphs: s.paragraphs };
+    });
+  }
+
+  /**
+   * Alle dokumentets afsnit med typografi og tabel (#105), uden tegngrænse – til søgningen i et langt
+   * dokument. Ændrer intet. undefined i ældre Word (uden WordApi 1.3) eller over DocContext' grænser
+   * for et afsnit.
+   */
+  async documentParagraphs(): Promise<NonNullable<DocContext["paragraphs"]> | undefined> {
+    if (!has("1.3")) return undefined;
+    return Word.run(async (ctx) => {
+      const { paragraphs } = await this.structure(ctx, ctx.document.body.getRange("Whole"), Number.POSITIVE_INFINITY);
+      return paragraphs.length > MAX_DOCUMENT_PARAGRAPHS || paragraphs.some((p) => p.text.length > MAX_PARAGRAPH_CHARS) ? undefined : paragraphs;
     });
   }
 

@@ -53,6 +53,20 @@ PLAN.md foreslog SQLite + sqlite-vec.
    - `policy.knowledgeFolders` begrænser til bestemte mapper og alt under dem. Det håndhæves ved gem og ved hver indeksering; afviste mapper vises i status.
    - Audit-loggen får `index`- og `retrieve`-poster med host, model, varighed og antal. Aldrig stier, spørgsmål eller indhold.
 
+## Tillæg: søgning i det åbne Word-dokument (#105)
+
+Et Word-dokument over chattens tegngrænse blev afkortet, så et spørgsmål til slutningen blev besvaret ud fra begyndelsen. Nu søger add-in'et i dokumentet og sender de dele, der passer:
+
+- **Blokke**: afsnittene deles i blokke på ca. 1.000 tegn; en overskrift starter en ny blok, og en tabelrække deles ikke. Overskrifterne sendes altid med (højst 15 % af pladsen), så modellen ved, hvor uddragene står, og "[…]" markerer udeladt tekst.
+- **Nøgleord som udgangspunkt**: BM25 med en let stemning (lange ord kortes til seks tegn, så bøjninger og sammensætninger mødes). Det kræver ingen model og virker i direkte tilstand. Finder søgningen intet, sendes begyndelsen som før.
+- **Embeddings, når de findes**: i bridge-tilstand med en embedding-model valgt under Viden henter add-in'et embeddings via `/api/embed`. Ruten bruger vidensindeksets model og præfikser på den aktive endpoint, som politikken (`allowedHosts`) allerede tillader – ingen ny udgående adresse. Rangeringerne fra nøgleord og embeddings lægges sammen med reciprocal rank fusion. Fejler embeddings, søges der på nøgleord i 5 minutter.
+- **Indeks i hukommelsen**: vektorerne holdes i task pane pr. blok (nøgle: model og blokkens tekst) og gemmes ikke. Afsnittene læses igen ved hvert spørgsmål, så en ændring altid er med, og kun ændrede blokke får nye embeddings. Afsnitshændelserne i WordApi 1.6 er derfor ikke nødvendige og bruges ikke.
+- **Henvisninger**: de sendte afsnit har dokumentets nummer (`n`), så `[¶812]` peger på det rigtige sted.
+- **Agenten** ser fortsat de første afsnit og kan kun ændre dem (numrene i handlingerne skal pege på afsnit, den har set). De fundne dele længere nede får den som læsestof.
+- **Audit**: `retrieve`-poster med `task: "doc-search"`, host, model og antal – aldrig tekst.
+
+Kvaliteten på dansk er ikke målt og afhænger af embedding-modellen (#2).
+
 ## Konsekvenser
 
 - Kun bridge og MIAI App. Direkte tilstand viser, at funktionen kræver bridgen.

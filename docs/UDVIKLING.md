@@ -402,6 +402,14 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Excel 2019 eller ældre (uden ExcelApi 1.12): **Find fejlkilden** viser forklaringen om, at Excel ikke kan spore, **Forklar formel** virker som før, og agenten læser områder i stedet for at spore
 - [ ] Excel 2021 (ExcelApi 1.12–1.14 uden 1.15): sporing af både præcedenter og afhængige virker; notér, hvilke requirement sets der meldes understøttet på Windows, Mac og web
 
+**Lange Word-dokumenter (#105)** (en rapport på 100+ sider med overskrifter, fx en årsrapport):
+- [ ] Spørg til noget, der kun står på de sidste sider: svaret er rigtigt, henvisningen `[¶…]` markerer det rigtige afsnit, og under svaret står, at det bygger på uddrag
+- [ ] Direkte tilstand: samme spørgsmål virker med nøgleordssøgning; notér ventetiden før svaret begynder
+- [ ] Bridge med embedding-model (fx bge-m3) under Viden: første spørgsmål indekserer (notér tiden), næste spørgsmål er hurtigt; ret et afsnit og spørg igen – det nye indhold bruges
+- [ ] Et spørgsmål med andre ord end dokumentets (fx "udbytte" om "overskuddet udbetales"): findes med embeddings, ikke uden
+- [ ] *"Hvad handler dokumentet om?"*: begyndelsen sendes, og chatten siger, at dokumentet er afkortet
+- [ ] Audit-loggen har `retrieve`-poster med `doc-search` og intet indhold
+
 **Agent i PowerPoint – formatering** (præsentation med firmaskabelon, fed ord i en punktliste, farvet tekst):
 - [ ] Erstat et tal i et punkt med fed tekst foran: kun tallet skifter, fed og farve bevares
 - [ ] Ny tekst i en pladsholder: skabelonens skrifttype, størrelse, farve og punkttegn bevares; fed på markerede ord

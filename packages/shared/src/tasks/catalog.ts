@@ -597,7 +597,14 @@ export const TASKS: TaskDefinition[] = [
             : c.host === "powerpoint" && c.slides
               ? `The presentation:\n${doc(renderSlides(c.slides, c.layouts))}`
               : c.paragraphs?.length
-                ? `The user's ${c.isWholeDocument ? "document" : "selection (actions only apply inside it)"} as numbered paragraphs:\n${doc(renderParagraphs(c.paragraphs))}`
+                ? [
+                    `The user's ${c.isWholeDocument ? "document" : "selection (actions only apply inside it)"} as numbered paragraphs${c.observations ? ` (only the first ${c.paragraphs.length} – the document is long)` : ""}:\n${doc(renderParagraphs(c.paragraphs))}`,
+                    // Et langt Word-dokument (#105): dele længere nede, som en søgning fandt til ønsket.
+                    c.observations &&
+                      `Parts further down the document that match the request, found by search ("[…]" = text left out). Read-only: use them for content, but your actions can only refer to the ¶ paragraphs above:\n${doc(c.observations)}`,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n")
                 : `The user's ${c.isWholeDocument ? "document" : "selection (actions only apply inside it)"}:\n${doc(c.text)}`,
         ),
       ];
@@ -692,8 +699,13 @@ export const TASKS: TaskDefinition[] = [
       const content = ctx.host === "excel" ? ctx.table || ctx.text : ctx.text;
       // Word (#77): hele dokumentet vises med en markør foran hvert afsnit, så svaret kan henvise til afsnit.
       const paragraphs = citableParagraphs(ctx);
+      // Et langt dokument (#105): kun de dele, en søgning fandt til spørgsmålet, og overskrifterne.
+      const excerpt = ctx.excerpt && ctx.excerpt.method !== "start" ? ctx.excerpt : undefined;
       const contextNote = paragraphs
-        ? `The user's current document, one paragraph per line, each starting with its marker (a table row is one line with " | " between the cells):\n${doc(renderCitableParagraphs(paragraphs) + (ctx.truncated ? "\n[… afkortet]" : ""))}`
+        ? excerpt
+          ? `The user's current document is long (${excerpt.paragraphs} paragraphs), so you see only its headings and the parts a search found for the user's message – "[…]" marks text that is left out. One paragraph per line, each starting with its marker (a table row is one line with " | " between the cells). ` +
+            `If the answer is not in these parts, say that you only see parts of the document and that the user can select the relevant text – never guess what the rest says:\n${doc(renderCitableParagraphs(paragraphs))}`
+          : `The user's current document, one paragraph per line, each starting with its marker (a table row is one line with " | " between the cells):\n${doc(renderCitableParagraphs(paragraphs) + (ctx.truncated || ctx.excerpt ? "\n[… afkortet]" : ""))}`
         : content
           ? `The user's current ${ctx.isWholeDocument ? "document" : "selection"}${ctx.address ? ` (${ctx.address})` : ""}:\n${doc(content)}`
           : "The user has no selection.";

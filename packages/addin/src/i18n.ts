@@ -122,6 +122,11 @@ const da = {
   chatLookup: "Agenten mangler oplysninger for at kunne lave ændringen: {needs}. Chatten slår dem op først.",
   chatFakePlan: "Intet er ændret i dokumentet: chatten kan ikke selv udføre ændringer. MIAI's agent kan gøre det.",
   chatOldPlanDone: "Plan fra en tidligere samtale – den blev udført.",
+  chatExcerptKeywords:
+    "Dokumentet er for langt til at sendes helt: svaret bygger på uddrag ({shown} af {total} afsnit), fundet ved søgning på ord fra dit spørgsmål.",
+  chatExcerptEmbeddings:
+    "Dokumentet er for langt til at sendes helt: svaret bygger på uddrag ({shown} af {total} afsnit), fundet med embedding-modellen og ord fra dit spørgsmål.",
+  docExcerpts: "Dokumentet er for langt til at sendes helt. Modellen får overskrifterne og de dele, der passer til spørgsmålet ({shown} af {total} afsnit).",
   chatHistory: "Husk samtalen pr. dokument",
   chatHistoryHint:
     "Samtalen gemmes på denne maskine og er der igen, når du åbner MIAI på samme dokument. Dokumenter, der ikke er gemt, huskes ikke. “Ny samtale” sletter den.",
@@ -744,6 +749,11 @@ const en: Dict = {
   chatLookup: "The agent lacks information to make the change: {needs}. The chat looks it up first.",
   chatFakePlan: "Nothing has changed in the document: the chat cannot make changes itself. MIAI's agent can do it.",
   chatOldPlanDone: "Plan from an earlier conversation – it was carried out.",
+  chatExcerptKeywords:
+    "The document is too long to send in full: the answer is based on excerpts ({shown} of {total} paragraphs), found by searching for words from your question.",
+  chatExcerptEmbeddings:
+    "The document is too long to send in full: the answer is based on excerpts ({shown} of {total} paragraphs), found with the embedding model and words from your question.",
+  docExcerpts: "The document is too long to send in full. The model gets the headings and the parts that match the question ({shown} of {total} paragraphs).",
   chatHistory: "Remember the conversation per document",
   chatHistoryHint:
     "The conversation is stored on this machine and is back when you open MIAI on the same document. Unsaved documents are not remembered. “New chat” deletes it.",

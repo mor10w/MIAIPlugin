@@ -13,7 +13,7 @@ export const AuditEntry = z.object({
    * export = et ark gemt som .xlsx-fil (tillæg ADR-0012; host = mappen, fx "desktop").
    */
   kind: z.enum(["task", "models", "search", "index", "retrieve", "export"]),
-  /** Opgave-id (fx "grammar"), kun ved kind=task. */
+  /** Opgave-id (fx "grammar") ved kind=task; "doc-search" ved opslag fra søgningen i Word-dokumentet (#105). */
   task: z.string().max(80).optional(),
   /** Endpointens host inkl. port, fx "127.0.0.1:11434". */
   host: z.string().max(200),

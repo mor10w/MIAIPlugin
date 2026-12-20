@@ -67,6 +67,11 @@ export interface Backend {
   audit(): Promise<AuditEntry[]>;
   /** Kører en opgave; kalder onEvent for hver hændelse. Kaster kun ved transportfejl. */
   runTask(id: string, req: TaskRequest, onEvent: (e: TaskEvent) => void, signal: AbortSignal): Promise<void>;
+  /**
+   * Embeddings med vidensindeksets model på den aktive endpoint (#105), til søgningen i et langt
+   * Word-dokument. Kun i bridge-tilstand; i direkte tilstand søges der på nøgleord.
+   */
+  embed?(texts: string[], kind: "query" | "document", signal?: AbortSignal): Promise<number[][]>;
   /** Søgning i egne mapper (F15). Kun i bridge-tilstand. */
   readonly knowledge?: KnowledgeApi;
   /** Gemmer et Excel-ark som .xlsx-fil (tillæg ADR-0012) og svarer med filens sti. Kun i bridge-tilstand. */
