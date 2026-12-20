@@ -423,6 +423,14 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Kontrollen efter en korrekt plan: bekræftelse, ingen opdigtede problemer om formatering eller kommentarer; notér ventetiden med en langsom model, og at **Stop** afbryder
 - [ ] Indstillinger → Privatliv og politik → *Kontrollér agentens resultat* slået fra: ingen kontrol og intet ekstra kald
 
+**Lange Word-dokumenter (#105)** (en rapport på 100+ sider med overskrifter, fx en årsrapport):
+- [ ] Spørg til noget, der kun står på de sidste sider: svaret er rigtigt, henvisningen `[¶…]` markerer det rigtige afsnit, og under svaret står, at det bygger på uddrag
+- [ ] Direkte tilstand: samme spørgsmål virker med nøgleordssøgning; notér ventetiden før svaret begynder
+- [ ] Bridge med embedding-model (fx bge-m3) under Viden: første spørgsmål indekserer (notér tiden), næste spørgsmål er hurtigt; ret et afsnit og spørg igen – det nye indhold bruges
+- [ ] Et spørgsmål med andre ord end dokumentets (fx "udbytte" om "overskuddet udbetales"): findes med embeddings, ikke uden
+- [ ] *"Hvad handler dokumentet om?"*: begyndelsen sendes, og chatten siger, at dokumentet er afkortet
+- [ ] Audit-loggen har `retrieve`-poster med `doc-search` og intet indhold
+
 **Chathistorik (#106)** (Word på Windows, Mac og web):
 - [ ] Opdatér fra en version før #106 med en gemt samtale: samtalen er der stadig efter opdateringen
 - [ ] Mac (WKWebView): samtalen huskes efter genstart af Word; notér, om IndexedDB bruges (DevTools → Application) eller localStorage

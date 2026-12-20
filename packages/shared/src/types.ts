@@ -25,6 +25,12 @@ export const DocContext = z.object({
    */
   observations: z.string().max(40_000).optional(),
   /**
+   * Agent i et langt Word-dokument (#105): dele længere nede i dokumentet, som en søgning fandt til
+   * ønsket, som "¶n tekst"-linjer med dokumentets afsnitsnumre ("[…]" = udeladt). Kun til læsning.
+   * Adskilt fra `observations`, som er det, agenten selv har bedt om at læse (#104).
+   */
+  searchExcerpts: z.string().max(40_000).optional(),
+  /**
    * Excel, formelsporing (#76): den markerede celles præcedenter som en kompakt liste (adresse,
    * formel, værdi, fejl), sporet af add-in'et i Excels afhængighedsgraf. Data, ikke instruktioner.
    */
@@ -47,6 +53,11 @@ export const DocContext = z.object({
         table: z.boolean().optional(),
         /** Afsnittet står i en tabelcelle (#24): tabellens nummer i dokumentet, række og kolonne (1 = første). */
         cell: z.object({ table: z.number().int().min(1), row: z.number().int().min(1), col: z.number().int().min(1) }).optional(),
+        /**
+         * Afsnittets nummer i dokumentet, når kun uddrag af et langt dokument sendes (#105). Uden `n`
+         * er nummeret placeringen i listen (1 = første).
+         */
+        n: z.number().int().min(1).max(100_000).optional(),
       }),
     )
     .max(5_000)
@@ -58,6 +69,18 @@ export const DocContext = z.object({
    */
   docParagraphs: z.number().int().min(0).max(1_000_000).optional(),
   firstParagraph: z.number().int().min(1).max(1_000_000).optional(),
+  /**
+   * Word-chatten (#105): dokumentet var for langt til at sendes helt, så `paragraphs` er de afsnit,
+   * en søgning fandt til spørgsmålet (med overskrifterne). `paragraphs` = dokumentets antal afsnit med
+   * tekst; `shown` = hvor mange af dem, der er sendt.
+   */
+  excerpt: z
+    .object({
+      paragraphs: z.number().int().min(1).max(1_000_000),
+      shown: z.number().int().min(0).max(5_000),
+      method: z.enum(["keywords", "embeddings", "start"]),
+    })
+    .optional(),
   /**
    * Excel, agent-tilstand: tabeller (ListObjects) på arket og kolonnernes talformat, så nye
    * rækker og celler kan få samme formatering som data.

@@ -92,6 +92,11 @@ export class BridgeBackend implements Backend {
   speeds() {
     return fetch("/api/speeds", { headers: H }).then((r) => json<ModelSpeed[]>(r));
   }
+  embed(texts: string[], kind: "query" | "document", signal?: AbortSignal) {
+    return fetch("/api/embed", { method: "POST", headers: H, body: JSON.stringify({ texts, kind }), signal })
+      .then((r) => json<{ vectors: number[][] }>(r))
+      .then((r) => r.vectors);
+  }
   async resetSpeeds() {
     await fetch("/api/speeds", { method: "DELETE", headers: H_NO_BODY }).then((r) => json(r));
   }

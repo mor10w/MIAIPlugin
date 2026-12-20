@@ -19,6 +19,7 @@ export * from "./agent.js";
 export * from "./agentCheck.js";
 export * from "./agentText.js";
 export * from "./paragraphRefs.js";
+export * from "./docSearch.js";
 export * from "./chartMaterial.js";
 export * from "./attachments.js";
 export * from "./script.js";

@@ -79,7 +79,7 @@ export function withoutParagraphMarks(text: string): string {
  * I Word linkes afsnitsmarkører (#77), når `paragraphs` – dokumentets afsnit, som modellen så dem –
  * har et afsnit med det nummer.
  */
-export function findRefs(text: string, host: HostKind, opts: { used?: string; paragraphs?: { text: string }[] } = {}): RefMatch[] {
+export function findRefs(text: string, host: HostKind, opts: { used?: string; paragraphs?: { text: string; n?: number }[] } = {}): RefMatch[] {
   const out: RefMatch[] = [];
   if (host === "excel") {
     const used = opts.used ? rangeBox(opts.used) : undefined;
@@ -97,7 +97,8 @@ export function findRefs(text: string, host: HostKind, opts: { used?: string; pa
   } else if (host === "word" && opts.paragraphs) {
     for (const m of text.matchAll(PARAGRAPH_RE)) {
       const n = Number(m[1] ?? m[2]);
-      const p = opts.paragraphs[n - 1];
+      // Uddrag af et langt dokument (#105) har dokumentets egne numre på afsnittene.
+      const p = opts.paragraphs.some((x) => x.n !== undefined) ? opts.paragraphs.find((x) => x.n === n) : opts.paragraphs[n - 1];
       // Et nummer, dokumentet ikke har, er ikke en henvisning (modellen har fundet på det).
       if (!p) continue;
       const excerpt = squash(p.text).slice(0, EXCERPT_CHARS);

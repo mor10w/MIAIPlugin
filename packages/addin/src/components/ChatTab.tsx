@@ -35,7 +35,8 @@ import {
 import { useBackend } from "../backend";
 import type { HostAdapter } from "../hosts";
 import { documentUrl, watchSelection } from "../hosts/selection";
-import type { SelectionInfo } from "../hosts/types";
+import { MAX_CONTEXT_CHARS, type SelectionInfo } from "../hosts/types";
+import { agentExcerpts, docEmbedder, excerptContext, findExcerpts, searchQuery } from "../docExcerpts";
 import { documentKey } from "../chatStore";
 import { fileName, openChatHistory, type ChatListing, type ChatSummary } from "../chatHistory";
 import { useI18n } from "../i18n";
@@ -176,12 +177,17 @@ type Message = ChatMessage & {
    * Gemmes med samtalen i IndexedDB (#106), så henvisningerne virker i en genåbnet samtale.
    */
   paragraphs?: DocContext["paragraphs"];
+  /** Word (#105): dokumentet var for langt, så svaret bygger på de dele, en søgning fandt. */
+  excerpt?: DocContext["excerpt"];
 };
 
 /**
  * Rettebeskeden til et diagram, der ikke kan tegnes. Et diagram over tal (xychart) fejler af andre
  * grunde end et rutediagram (null i serierne, etiketter uden anførselstegn), så rådet er et andet.
  */
+/** DocContext tillader højst så mange afsnit (uddragene holder sig normalt langt under). */
+const MAX_EXCERPT_PARAGRAPHS = 5_000;
+
 export const diagramFixKey = (answer: string) => (/^\s*xychart(?:-beta)?\b/m.test(answer) ? "diagramFixPromptChart" : "diagramFixPrompt");
 
 /**
@@ -419,6 +425,24 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       () => false,
     );
 
+  /**
+   * Word (#105): er hele dokumentet for langt til at sendes, får modellen de dele, der passer til
+   * spørgsmålet, i stedet for begyndelsen. Med en embedding-model (Viden, bridge) bruges den sammen
+   * med nøgleord; ellers søges der på nøgleord. Fejler noget, sendes begyndelsen som før.
+   */
+  const searchLongDocument = async (ctx: DocContext, question: string): Promise<DocContext> => {
+    if (ctx.host !== "word" || !ctx.isWholeDocument || !ctx.truncated || !adapter.documentParagraphs) return ctx;
+    try {
+      const all = await adapter.documentParagraphs();
+      if (!all?.length) return ctx;
+      const found = await findExcerpts(question, all, MAX_CONTEXT_CHARS, await docEmbedder(api));
+      if (found.method === "start" || found.paragraphs.length > MAX_EXCERPT_PARAGRAPHS) return ctx;
+      return excerptContext(ctx, all, found);
+    } catch {
+      return ctx;
+    }
+  };
+
   const send = async (text = draft, opts: { extra?: Record<string, string>; plan?: boolean; echo?: boolean } = {}) => {
     const prompt = text.trim();
     if (!prompt || running) return;
@@ -453,6 +477,14 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       let ctx: DocContext;
       try {
         ctx = await adapter.getContext({ wholeDocumentFallback: true, structure: true, overview: "headers" });
+        // Et langt Word-dokument (#105): de dele længere nede, der passer til ønsket, kan agenten læse.
+        if (ctx.truncated && adapter.documentParagraphs) {
+          const base = ctx;
+          ctx = await adapter
+            .documentParagraphs()
+            .then(async (all) => agentExcerpts(base, prompt, all, await docEmbedder(api)))
+            .catch(() => base);
+        }
       } catch (err) {
         setMessages((m) => [...m, { role: "assistant", content: (err as Error).message }]);
         return;
@@ -500,7 +532,10 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       return makePlan(data ? { ...extra, material: chatMaterial([data]).slice(0, 3_900) } : extra);
     }
     const ctx = useContext
-      ? await adapter.getContext({ wholeDocumentFallback: true, overview: "stats", numbered: true }).catch(() => ctxRef.current)
+      ? await adapter
+          .getContext({ wholeDocumentFallback: true, overview: "stats", numbered: true })
+          .then((c) => searchLongDocument(c, searchQuery(prompt, messages)))
+          .catch(() => ctxRef.current)
       : { host: adapter.host, text: "", isWholeDocument: false };
     ctxRef.current = ctx;
     setLastCtx(useContext ? ctx : null);
@@ -514,7 +549,11 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
     if (answer.faked && canAct && act) return makePlan({});
     const content = answer.faked ? [answer.text, t("chatFakePlan")].filter(Boolean).join("\n\n") : final.text;
     const paragraphs = citableParagraphs(ctx);
-    setMessages((m) => [...m, { role: "assistant", content, model: final.model, sources: final.sources, ...(paragraphs ? { paragraphs } : {}) }]);
+    const excerpt = ctx.excerpt?.method === "start" ? undefined : ctx.excerpt;
+    setMessages((m) => [
+      ...m,
+      { role: "assistant", content, model: final.model, sources: final.sources, ...(paragraphs ? { paragraphs } : {}), ...(excerpt ? { excerpt } : {}) },
+    ]);
   };
 
   const modes: ApplyMode[] = (["insertAfter", "replace", "comment"] as ApplyMode[]).filter((m) => adapter.supports(m));
@@ -673,6 +712,14 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
                 </div>
               )}
               {m.planned && !m.plan && <Caption1 className={s.muted}>{t(m.log ? "chatOldPlanDone" : "chatOldPlan")}</Caption1>}
+              {m.excerpt && (
+                <Caption1 className={s.muted} data-testid="chat-excerpt">
+                  {t(m.excerpt.method === "embeddings" ? "chatExcerptEmbeddings" : "chatExcerptKeywords", {
+                    shown: nf.format(m.excerpt.shown),
+                    total: nf.format(m.excerpt.paragraphs),
+                  })}
+                </Caption1>
+              )}
               {m.sources && <SourceList sources={m.sources} api={api.knowledge} />}
               {i === lastAssistant && !running && !m.plan && (
                 <div className={s.applyZone}>
