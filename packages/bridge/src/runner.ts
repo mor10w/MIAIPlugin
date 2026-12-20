@@ -13,6 +13,7 @@ import {
   type TaskEvent,
 } from "@miai/shared";
 import { searchWeb } from "./search.js";
+import { recordTaskSpeed } from "./speed.js";
 import type { ConfigStore } from "./config.js";
 import type { KnowledgeIndex } from "./knowledge/index.js";
 
@@ -143,6 +144,9 @@ export async function runTask({ task, req: clientReq, store, emit, signal, knowl
       signal,
       tools: makeToolExecutor(signal, effectiveSearch(settings, store.getPolicy()), store.getPolicy(), onSearch),
     });
+    // Hastighed (#100). Regnearksfunktionen kører flere kald ad gangen, som deler serverens kraft,
+    // og interne opgaver (forbindelsestjekket) er for korte: begge holdes ude af gennemsnittet.
+    if (summary.timing && !task.internal && task.id !== CELL_ASK_TASK) recordTaskSpeed(store.dir, ep.baseUrl, summary.model, summary.timing);
     if (settings.auditLog) {
       await appendAudit(auditFile(store.dir), {
         ...baseEntry(task, host),

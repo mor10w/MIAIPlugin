@@ -93,7 +93,9 @@ export const test = base.extend<{ open: Open }>({
       if (opts.customFunctions) query += `${query ? "&" : "?"}functions=1`;
       await page.goto(`${origin}/taskpane.html${query}`);
       // I en skjult funktions-runtime starter panelet aldrig, så der er intet at vente på.
-      if (!opts.hiddenRuntime) await expect(page.getByText(opts.mode === "bridge" ? "Via MIAI Bridge" : "Direkte forbindelse")).toBeVisible();
+      // Panelet starter på Office' sprog og skifter, når indstillingerne er læst: vent på det valgte sprog.
+      const direct = opts.settings?.uiLanguage === "en" ? "Direct connection" : "Direkte forbindelse";
+      if (!opts.hiddenRuntime) await expect(page.getByText(opts.mode === "bridge" ? "Via MIAI Bridge" : direct)).toBeVisible();
 
       return {
         page,
