@@ -34,8 +34,13 @@ test("bridge: indeksér en mappe, få svar med kilde, se uddraget og åbn filen"
   await expect(tp.page.getByText("Fly bruges kun ved rejser over 500 km [1].")).toBeVisible();
 
   // Modellen fik uddraget som data med nummer.
-  const sys = tp.model.lastRequest!.messages[0].content;
-  expect(sys).toMatch(/<source n="1" title="Rejsepolitik.md"[\s\S]*Fly bruges kun ved rejser over 500 km/);
+  // Uddraget står ved spørgsmålet, så systembeskeden er ens fra spørgsmål til spørgsmål (#102).
+  const sent = tp.model.lastRequest!.messages;
+  expect(sent.at(-1)!.content).toMatch(
+    /^Hvornår må jeg tage fly på rejser\?[\s\S]*<source n="1" title="Rejsepolitik.md"[\s\S]*Fly bruges kun ved rejser over 500 km/,
+  );
+  expect(sent[0].content).not.toContain("<source n=");
+  const firstSystem = sent[0].content;
 
   // Kilden vises under svaret; uddraget og stien på klik; filen kan åbnes.
   await expect(tp.page.getByText("Kilder fra dine mapper")).toBeVisible();
@@ -49,13 +54,24 @@ test("bridge: indeksér en mappe, få svar med kilde, se uddraget og åbn filen"
   await tp.page.getByRole("button", { name: "Åbn fil" }).first().click();
   await expect.poll(() => tp.opened).toEqual([join(docs, "Politikker", "Rejsepolitik.md")]);
 
+  // Et opfølgende spørgsmål: systembeskeden er uændret, og det første spørgsmål står i samtalen
+  // uden sit uddrag, så modelserveren kan genbruge beregningen af alt før det (#102).
+  tp.model.reply = () => ({ stream: ["Tog er førstevalget."] });
+  await tp.page.getByPlaceholder("Spørg om dit dokument…").fill("Og hvad med tog?");
+  await tp.page.keyboard.press("Enter");
+  await expect(tp.page.getByText("Tog er førstevalget.", { exact: true })).toBeVisible();
+  const second = tp.model.lastRequest!.messages;
+  expect(second[0].content).toBe(firstSystem);
+  expect(second[1]).toEqual({ role: "user", content: "Hvornår må jeg tage fly på rejser?" });
+  expect(second.at(-1)!.content).toMatch(/^Og hvad med tog\?/);
+
   // Uden tilvalget søges der ikke.
   await tp.page.getByRole("switch", { name: "Søg i mine mapper" }).uncheck();
   tp.model.reply = () => ({ stream: ["Hej."] });
   await tp.page.getByPlaceholder("Spørg om dit dokument…").fill("Hej");
   await tp.page.keyboard.press("Enter");
   await expect(tp.page.getByText("Hej.", { exact: true })).toBeVisible();
-  expect(tp.model.lastRequest!.messages[0].content).not.toContain("<sources>");
+  expect(JSON.stringify(tp.model.lastRequest!.messages)).not.toContain("<sources>");
 });
 
 test("direkte tilstand: søgning i mapper kræver bridgen, og chatten viser intet tilvalg", async ({ open }) => {
