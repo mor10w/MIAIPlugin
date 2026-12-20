@@ -14,7 +14,8 @@ import {
   type TaskDefinition,
   type TextFormat,
 } from "./definition.js";
-import { doc, EXCEL_SCOPE_RULES, LANG_OPTIONS, ONLY_RESULT, sourcesBlock, system, TONE_OPTIONS, user } from "./prompts.js";
+import { FILL_RANGE_TASK, fillMessages, FillResult } from "../fill.js";
+import { doc, EXCEL_SCOPE_RULES, LANG_OPTIONS, ONLY_RESULT, SOURCES_RULE, sourcesBlock, sourcesData, system, TONE_OPTIONS, user } from "./prompts.js";
 import { FormulaResult, GrammarResult, SlidesResult } from "./results.js";
 
 const TEXT_HOSTS: HostKind[] = ["word", "powerpoint"];
@@ -731,6 +732,9 @@ export const TASKS: TaskDefinition[] = [
                 ? "When you point to a place in the document, cite the paragraph by its marker, e.g. [¶12] – the user can click it to jump to the paragraph. The markers are not part of the document's text: never put them in text you write for the document."
                 : undefined,
           ctx.host === "outlook" ? undefined : CHAT_EDIT_RULES,
+          // Uddrag fra brugerens mapper står ved spørgsmålet (se nedenfor); her står kun reglerne, og de
+          // står der, hver gang opslaget er slået til, så systembeskeden ikke skifter med fundene.
+          req.params.useKnowledge === "true" || req.sources.length ? SOURCES_RULE : undefined,
           // Agent → chat: agenten kan ikke søge på nettet og har bedt om data, før den kan lave sin plan.
           req.params.lookup &&
             `MIAI's agent is about to carry out the user's request but lacks this data: ${req.params.lookup}. Your ONLY job in this reply is to supply that data: look it up now with web_search (do not ask the user for it), ` +
@@ -739,12 +743,40 @@ export const TASKS: TaskDefinition[] = [
           earlierSummary(req.params.historySummary),
           contextNote,
           ctx.surroundings && `Workbook overview (computed by the add-in over the full used range):\n${doc(ctx.surroundings)}`,
-          req.sources.length ? sourcesBlock(req.sources) : undefined,
         ),
         ...req.history,
-        { role: "user", content: req.params.prompt ?? "" },
+        // Uddragene skifter fra spørgsmål til spørgsmål og står derfor sidst i prompten (#102): alt
+        // før dem – systembeskeden med dokumentet og den tidligere samtale – kan modelserveren
+        // genbruge fra forrige kald. Historikken gemmer kun selve spørgsmålet, ikke uddragene.
+        user(req.params.prompt, req.sources.length ? sourcesData(req.sources) : undefined),
       ];
     },
+  },
+  {
+    // Udfyld en kolonne efter eksempel (#103). Add-in'et kalder opgaven én gang pr. portion rækker
+    // og har sin egen visning (forhåndsvisning, fremdrift, stop); se fill.ts.
+    id: FILL_RANGE_TASK,
+    label: { da: "Udfyld efter eksempel", en: "Fill by example" },
+    description: {
+      da: "Udfyld en kolonne række for række ud fra de andre kolonner, fx kategorier. Du godkender de første rækker, før resten køres.",
+      en: "Fill a column row by row from the other columns, e.g. categories. You approve the first rows before the rest is run.",
+    },
+    hosts: ["excel"],
+    input: "selection",
+    output: { kind: "json", schema: FillResult, schemaName: "fill" },
+    params: [
+      {
+        name: "prompt",
+        label: { da: "Hvad skal kolonnen indeholde?", en: "What should the column contain?" },
+        kind: "text",
+        placeholder: { da: "Fx: Kategorisér som Mad, Transport eller Andet", en: "E.g. Categorise as Food, Transport or Other" },
+      },
+    ],
+    applyModes: [],
+    // Samme række skal give samme værdi; tænkning og søgning gør kun mange små kald langsommere.
+    temperature: 0,
+    tuning: () => ({ noTools: true, noThinking: true }),
+    buildMessages: fillMessages,
   },
   {
     // Regnearksfunktionen =MIAI.ASK(prompt; input; optimized; model) (#80). Kaldes kun fra

@@ -214,6 +214,16 @@ Fanen **Indstillinger** (indstillinger gemmes per maskine; i bridge-tilstand af 
      - Sender modelserveren ikke tokenforbruget, anslår MIAI det ud fra antal tegn, og tallet er mærket "estimat".
      - Regnearksfunktionen `=MIAI.ASK()` og forbindelsestjekket tæller ikke med i gennemsnittet.
      - Målingerne bliver på maskinen (i MIAI's konfigurationsmappe eller i add-in'ets lager i direkte tilstand) og indeholder kun adresse, modelnavn og tal. **Nulstil målinger** sletter dem.
+   - **Indlæs modellen på forhånd:** modelserveren lægger modellen ud af hukommelsen efter en pause (Ollama efter 5 minutter), og det første svar bagefter venter på, at den indlæses igen. MIAI indlæser derfor standardmodellen i baggrunden, når panelet åbnes, når du gemmer indstillingerne, og når du vender tilbage til panelet efter mindst 4 minutter.
+     - **Kun når modellen kører på denne maskine** (standard): der forvarmes kun mod adresser på maskinen selv. En fælles server bliver ikke belastet, og en betalt tjeneste koster ikke noget.
+     - **Også på andre adresser:** vælg det kun, hvis serveren er din egen. Hvert forvarmningskald belaster serveren og kan koste penge hos en betalt tjeneste.
+     - **Fra:** modellen indlæses først, når du kører en opgave. Vælg det på batteri eller på en maskine med lidt hukommelse: en indlæst model bruger strøm og fylder i hukommelsen, også når du ikke bruger den.
+     - MIAI spørger først værktøjet, om modellen allerede er indlæst (Ollama og LM Studio), og sender så intet. Ollama bliver bedt om at indlæse modellen uden nogen prompt. Andre servere får et kald med teksten "Hi" og ét tokens svar. Der sendes aldrig noget fra dokumentet.
+     - Kun standardmodellen forvarmes, ikke modeller valgt for enkelte opgavetyper. Med audit-log slået til står forvarmningen i loggen med adresse, model og varighed.
+     - En organisation kan slå det fra for alle med `"preload": false` i politikken. Så er valget låst.
+   - **Forventet tid:** når modellens hastighed er målt, viser en opgave et skøn, mens den kører, fx "Forventet tid: ca. 20 sek.". Er modellen ikke indlæst, står der, at den indlæses først. Ved lange tekster, der deles op, står den anslåede resttid ved "del 3 af 7".
+     - Skønnet bygger på modellens målte hastighed og på, hvor lange svar opgaven plejer at give. For opgaver, der skriver markeringen om, regnes det ud fra markeringens længde. Det er et groft skøn og kan ramme en del ved siden af.
+     - Der vises intet skøn, før modellen er målt, for en opgave uden tidligere kørsler (bortset fra omskrivninger), i chatten og agenten før første kørsel, eller når skønnet er under 5 sekunder.
    - **Maskinens hukommelse** (kun med MIAI App eller bridge, og kun når modelserveren kører på samme maskine): under **Modellens kontekst** står, hvor meget modellen fylder, og hvor meget hukommelse maskinen har. Fylder modellen mere, end der er plads til, advarer MIAI og foreslår en størrelse, der kan være der. MIAI kender ikke grafikkortets hukommelse; har maskinen et separat grafikkort, er det dets hukommelse, der afgør hastigheden. Modellens størrelse læses fra Ollama og LM Studio; andre værktøjer oplyser den ikke.
 5. **Temperatur** (0–2) og **Maks. tokens i svar**. Samme sted:
    - **Tænkning** – modeller som Qwen3, DeepSeek-R1 og gpt-oss kan tænke, før de svarer. **Fra** giver markant hurtigere svar, **Til** grundigere. **Serverens standard** sender intet, så modellen gør, som den plejer.
@@ -316,6 +326,7 @@ Almindeligt for alle opgaver: markér tekst (hvis det kræves) → klik en opgav
 | Lav diagram | ✅ | | ✅ |
 | Forklar formel · Find fejlkilden · Lav formel ud fra beskrivelse | | ✅ | |
 | Analyser data (tabel) | | ✅ | |
+| Udfyld efter eksempel | | ✅ | |
 | Chat med dokumentet | ✅ | ✅ | ✅ |
 
 ### Word
@@ -342,6 +353,13 @@ Almindeligt for alle opgaver: markér tekst (hvis det kræves) → klik en opgav
 - **Lav formel ud fra beskrivelse** – skriv fx "summen af kolonne B hvor kolonne A er 'Jylland'". Modellen foreslår en formel (engelske funktionsnavne, moderne funktioner som XLOOKUP/FILTER prioriteres), den skrives i cellen og **valideres** – fejl som `#NAME?` meldes. Klik **Fortryd** for at gendanne den tidligere formel (Ctrl+Z fortryder ikke altid add-in-ændringer).
 - **Oversæt** – markér et område; oversættelsen skrives tilbage i cellerne (antal rækker/kolonner bevares, tal og datoer roterer). Konteksten er max. 200 rækker × 30 kolonner.
 - **Analyser data** – markér en tabel (eller brug hele arket). Modellen beskriver, hvad data viser, angiver nøgletal ud fra kolonnens statistikker, og foreslår konkret: en pivot-tabellayout (rækker/kolonner/værdier), diagramtype med præcist område og evt. formler, der verificerer nøgletallene. Resultatet kan indsættes **som kommentar** på det markerede område.
+- **Udfyld efter eksempel** – udfyld en kolonne række for række ud fra de andre kolonner, fx en kategori, et sentiment eller et navn trukket ud af en tekst. Markér tabellen med overskrifter, og udfyld gerne selv et par rækker som eksempler.
+  - MIAI foreslår den kolonne med flest tomme celler som den, der skal udfyldes, og læser de andre kolonner med indhold. Begge dele kan ændres. Skriv i feltet, hvad kolonnen skal indeholde, fx *Kategorisér som Mad, Transport eller Andet*. Uden instruktion skal der være eksempler at følge.
+  - **Forhåndsvis** udfylder de første 10 tomme rækker og viser dem i panelet. Intet er skrevet i arket endnu. **Godkend og udfyld resten** kører resten i portioner på 20 rækker med fremdrift, forventet tid og **Stop**; **Kassér** smider forhåndsvisningen væk.
+  - Når kørslen er færdig eller stoppet, skrives værdierne i arket på én gang, kun i tomme celler, og de udfyldte celler markeres med lys gul. **Fortryd** i panelet tømmer dem igen. I Microsoft 365 med ExcelApi 1.20 er det hele også ét Ctrl+Z i Excel. En celle, der har fået indhold, mens MIAI arbejdede, røres ikke.
+  - Modellen gætter ikke: kan en række ikke afgøres, svarer den tomt, og rækken springes over og står i listen over sprungne rækker. Det samme gælder rækker, der mangler i svaret eller står to gange. Svarer modellen ikke med gyldigt JSON (også efter ét genforsøg), springes portionen over, og kørslen fortsætter; efter tre sådanne portioner i træk stopper den.
+  - En værdi bliver aldrig en formel: tekst, der starter med `=`, `+`, `-` eller `@`, skrives med en apostrof foran. Er eksemplerne i kolonnen tal, skrives tal som tal (også med dansk komma).
+  - **Krav:** struktureret output (Indstillinger → Forbindelse → Struktureret output skal være JSON Schema eller JSON-objekt). Højst 30 kolonner læses. Organisationen kan sætte et loft over antal rækker pr. kørsel med `fillMaxRows` i politikken (standard 5.000, `0` slår funktionen fra); er der flere tomme rækker, udfyldes de første, og **Udfyld flere** tager de næste.
 
 #### Regnearksfunktionen `=MIAI.ASK()`
 

@@ -26,6 +26,21 @@ export interface TaskState {
   contextTokens?: number;
   /** Fremskridt ved opdeling af lange tekster (map-reduce). */
   step?: { done: number; total: number };
+  /** Forventet varighed i sekunder (#102), ud fra modellens hastighed og tidligere kørsler. */
+  etaSeconds?: number;
+  /** Modellen er ikke indlæst, så svaret venter først på indlæsningen (#102). */
+  modelLoading?: boolean;
+  /** Ved opdeling: anslået resttid i sekunder, ud fra hvor lang tid de færdige dele har taget (#102). */
+  remainingSeconds?: number;
+}
+
+/**
+ * Resttid ved opdeling af en lang tekst: de færdige dele har taget `elapsedMs`, og efter de sidste
+ * dele kommer én afsluttende kørsel, som regnes som en del. Uden en færdig del er der intet grundlag.
+ */
+export function chunkRemainingSeconds(step: { done: number; total: number }, elapsedMs: number): number | undefined {
+  if (step.done < 1 || step.done > step.total) return undefined;
+  return Math.round(((elapsedMs / step.done) * (step.total - step.done + 1)) / 1000);
 }
 
 const initial: TaskState = { status: "idle", text: "", progressChars: 0 };
@@ -42,6 +57,7 @@ export function useTask() {
       const abort = new AbortController();
       abortRef.current = abort;
       setState({ ...initial, status: "running" });
+      const startedAt = Date.now();
       let finalState: TaskState = { ...initial, status: "running" };
       const update = (fn: (s: TaskState) => TaskState) => {
         finalState = fn(finalState);
@@ -62,7 +78,15 @@ export function useTask() {
                 update((s) => ({ ...s, text: s.text + e.text, searchQuery: e.text ? undefined : s.searchQuery }));
                 break;
               case "progress":
-                update((s) => ({ ...s, progressChars: e.chars, step: e.step ?? s.step }));
+                update((s) => ({
+                  ...s,
+                  progressChars: e.chars,
+                  step: e.step ?? s.step,
+                  ...(e.step ? { remainingSeconds: chunkRemainingSeconds(e.step, Date.now() - startedAt) } : {}),
+                }));
+                break;
+              case "eta":
+                update((s) => ({ ...s, etaSeconds: e.seconds, modelLoading: e.loading }));
                 break;
               case "sources":
                 update((s) => ({ ...s, sources: e.sources }));
@@ -89,6 +113,7 @@ export function useTask() {
                   context: e.context,
                   contextTokens: e.contextTokens,
                   step: undefined,
+                  remainingSeconds: undefined,
                 }));
                 break;
             }

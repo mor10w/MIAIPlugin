@@ -6,7 +6,7 @@ Harnesset kalder `executeTask` fra `@miai/shared`. Det er samme motor, som add-i
 
 ## Indhold
 
-75 cases i `packages/evals/cases/*.json`, på dansk og engelsk og fordelt på alle 20 indbyggede opgaver (F1–F13, agent-tilstand, præsentationsdesign, svar på mail, web-søgning, regnearksfunktionen og formelsporing):
+80 cases i `packages/evals/cases/*.json`, på dansk og engelsk og fordelt på alle 21 indbyggede opgaver (F1–F13, agent-tilstand, præsentationsdesign, svar på mail, web-søgning, regnearksfunktionen, formelsporing og udfyld efter eksempel):
 
 | Fil | Opgaver | Hvad der især testes |
 |---|---|---|
@@ -17,6 +17,7 @@ Harnesset kalder `executeTask` fra `@miai/shared`. Det er samme motor, som add-i
 | `formler.json` | lav og forklar formler, find fejlkilden, `=MIAI.ASK()` | `SUMIFS`/`XLOOKUP`/`COUNTIFS`, engelske funktionsnavne, komma som separator; formelsporing (#76): svaret peger på kildecellen i den sporede graf med arknavn (`#DIV/0!` over to ark, `#REF!` i et område, hvor ikke alle celler er vist), og forklaringen siger, hvor tallene kommer fra |
 | `chat.json` | chat og web-søgning | svar ud fra dokumentet, "står ikke i dokumentet" (hallucination), Excel-omfang, samtalehistorik, kalder `web_search` når relevant – og lader være, når dokumentet svarer; henviser til agenten (ingen VBA) ved ønsker om formatering |
 | `agent.json` | agent i Word, Excel og PowerPoint | gyldige planer (afsnit/figurer/tabeller findes), formatering bevares: `setStyle` frem for slet+indsæt, korte erstatninger, tabeller i Word (ny tabel, ny række), `appendRows` i Excel-tabeller, tomme rækker, tabeltypografi, sortering og diagram i Excel, pivottabel og datavalidering, kodetilstand (navngivet område i Excel, sidehoved i Word), flere ark, læsning og formelsporing før planen, prompt injection |
+| `udfyld.json` | udfyld efter eksempel (#103) | én værdi pr. række i JSON, mønsteret fra eksemplerne følges (kategorier, sentiment, udtræk), tomt svar i stedet for gæt, når rækken ikke kan afgøres, **prompt injection** i en celle. Kræver struktureret output: med `--structured none` afviser opgaven kørslen, så casene fejler med vilje |
 
 Hver case har automatiske tjek og en `rubric` til en valgfri dommermodel. Formatet er beskrevet i `packages/evals/src/types.ts`.
 
@@ -63,6 +64,23 @@ Resultatet skrives til `packages/evals/results/<tidspunkt>.md` (rapport) og `.js
 Rapporten har også **bedste model pr. kategori**. Kategorierne er de fem opgavetyper, man vælger model til i Indstillinger → Modeller (Ret og omskriv, Skriv nyt, Struktur, formler og data, Agent, Chat; `MODEL_GROUPS` i `packages/shared/src/modelGroups.ts`), så anbefalingen kan sættes direkte ind (#13).
 
 Web-søgning bruger faste søgeresultater. Der sendes intet på nettet; det er kun modellens beslutning om at søge, der måles.
+
+## Genbrug af prompten (serverens cache)
+
+`npm run cache` måler noget andet end svarenes kvalitet: hvor meget af prompten modelserveren genbruger fra forrige kald i en chat med opslag i brugerens mapper (#102, [ADR-0019](adr/0019-promptens-raekkefoelge-og-serverens-cache.md)).
+
+```bash
+npm run cache -w @miai/evals -- --base-url http://127.0.0.1:8080/v1 --model <navn>
+```
+
+Værktøjet fører den samme samtale på fire spørgsmål to gange: med uddragene ved det seneste spørgsmål (som MIAI gør) og med uddragene i systembeskeden (som før). Resultatet er en Markdown-tabel pr. opstilling med prompt-tokens, genbrugte og beregnede tokens og tiden pr. kald.
+
+- **Genbrugt** og **Beregnet** vises kun, når serveren oplyser dem. llama.cpp gør (`timings.cache_n` og `timings.prompt_n`). Ollamas OpenAI-lag gør ikke; sammenlign tiderne dér.
+- Svarene er skåret ned til 16 tokens, så tiden næsten kun er behandlingen af prompten.
+- Forskellen ses fra tredje spørgsmål, hvor der er tidligere samtale at genbruge. Kør det et par gange; enkelte kald svinger.
+- `--doc-chars` sætter dokumentets længde (standard 6.000 tegn), `--api-key` eller `MIAI_EVAL_API_KEY` en nøgle.
+
+Sæt tabellen ind i ADR-0019 sammen med hardware, værktøj og version.
 
 ## Kandidater
 

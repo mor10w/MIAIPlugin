@@ -16,12 +16,24 @@ import { EXCEL_ADDRESS, splitAddress } from "../excelAddress";
 import { mdToPlain } from "../markdown";
 import type { DocRef } from "../refs";
 import { runExcelScript } from "../script";
-import { canMergeUndo, countOverwrites, markCells, unmarkCells, type CellMark } from "./excelChanges";
+import { canMergeUndo, countOverwrites, markCells, runAsOneUndo, unmarkCells, type CellMark } from "./excelChanges";
 import { FORMAT_PROPS } from "./excelFormats";
 import { buildOverview, colIndex, colName, groups, lastRows, range, toTsv } from "./excelSheet";
 import { EXPLAIN_LIMITS, startCell, TRACE_LIMITS } from "./excelTrace";
 import { traceSupport, traceText } from "./excelTraceReader";
-import type { AgentOptions, AgentOutcome, AgentStepResult, ApplyOutcome, ContextOptions, HostAdapter, Overwrite, SelectionInfo, TextFormat } from "./types";
+import type {
+  AgentOptions,
+  AgentOutcome,
+  AgentStepResult,
+  ApplyOutcome,
+  ContextOptions,
+  FillOutcome,
+  FillSource,
+  HostAdapter,
+  Overwrite,
+  SelectionInfo,
+  TextFormat,
+} from "./types";
 
 const MAX_ROWS = 200;
 const MAX_COLS = 30;
@@ -330,6 +342,84 @@ export class ExcelAdapter implements HostAdapter {
     };
     this.clearing = this.clearing.catch(() => {}).then(clear);
     return this.clearing;
+  }
+
+  /**
+   * Udfyld efter eksempel (#103): den brugte del af markeringen. Rækkerne er dem med indhold (en
+   * markeret hel kolonne læses altså ikke i fuld længde); kolonnerne er markeringens, så en tom
+   * målkolonne yderst i markeringen kommer med.
+   */
+  async readFillSource(maxRows: number): Promise<FillSource | null> {
+    return Excel.run(async (ctx) => {
+      const sel = ctx.workbook.getSelectedRange();
+      sel.load("columnIndex,columnCount");
+      const used = sel.getUsedRangeOrNullObject(true);
+      used.load("rowIndex,columnIndex,rowCount,columnCount,isNullObject");
+      await ctx.sync();
+      if (used.isNullObject) return null;
+      const wide = sel.columnCount <= MAX_COLS;
+      const col0 = wide ? sel.columnIndex : used.columnIndex;
+      const allCols = wide ? sel.columnCount : used.columnCount;
+      const rows = Math.min(used.rowCount, maxRows);
+      const cols = Math.min(allCols, MAX_COLS);
+      const r = used.getCell(0, col0 - used.columnIndex).getResizedRange(rows - 1, cols - 1);
+      r.load("values,address");
+      await ctx.sync();
+      const { sheet, range } = splitAddress(r.address);
+      return {
+        sheet,
+        address: range,
+        row0: used.rowIndex + 1,
+        col0,
+        values: r.values as unknown[][],
+        ...(rows < used.rowCount || cols < allCols ? { truncated: true } : {}),
+      };
+    });
+  }
+
+  /** Udfyld efter eksempel (#103): se HostAdapter.applyFill. */
+  async applyFill(
+    source: FillSource,
+    target: number,
+    cells: { row: number; value: string | number }[],
+    opts: { onUnmarked?: () => void } = {},
+  ): Promise<FillOutcome> {
+    // En markering fra en tidligere udførelse fjernes først, så dens farve ikke gemmes som cellernes egen.
+    await this.clearMarks().catch(() => {});
+    const letter = colName(source.col0 + target);
+    const out = await runAsOneUndo(async (ctx) => {
+      const ws = ctx.workbook.worksheets.getItem(source.sheet);
+      const now = ws.getRange(source.address);
+      now.load("values");
+      await ctx.sync();
+      // Kørslen kan have taget minutter. En række skrives kun, hvis den står, som da den blev læst.
+      const same = (row: number) => {
+        const before = source.values[row - source.row0];
+        const after = (now.values as unknown[][])[row - source.row0];
+        return !!before && !!after && before.length === after.length && before.every((v, k) => v === after[k]);
+      };
+      const ok = cells.filter((c) => same(c.row));
+      const byRow = new Map(ok.map((c) => [c.row, c.value]));
+      const runs = groups([...byRow.keys()].sort((a, b) => a - b));
+      const addresses = runs.map(([a, b]) => (a === b ? `${letter}${a}` : `${letter}${a}:${letter}${b}`));
+      runs.forEach(([a, b], k) => (ws.getRange(addresses[k]).values = range(a, b).map((r) => [byRow.get(r)!])));
+      await ctx.sync();
+      const marks = await markCells(ctx, ws, source.sheet, addresses);
+      return { written: ok.length, runs, addresses, marks };
+    });
+    if (out.marks.length) this.marked = { marks: out.marks, done: opts.onUnmarked };
+    const unmark = () => this.clearMarks(out.marks);
+    const undo = async () => {
+      // Markeringen fjernes først, så cellerne har deres eget fyld, når de tømmes.
+      await unmark().catch(() => {});
+      await Excel.run(async (ctx) => {
+        const ws = ctx.workbook.worksheets.getItem(source.sheet);
+        // Cellerne var tomme før kørslen: fortryd tømmer dem igen.
+        out.runs.forEach(([a, b], k) => (ws.getRange(out.addresses[k]).formulas = range(a, b).map(() => [""])));
+        await ctx.sync();
+      });
+    };
+    return { written: out.written, changed: cells.length - out.written, undo, ...(out.marks.length ? { unmark } : {}), nativeUndo: canMergeUndo() };
   }
 
   /** Advarsel før overskrivning (#75): læser arket og ændrer intet. */

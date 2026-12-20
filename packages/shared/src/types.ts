@@ -171,6 +171,12 @@ export type TaskEvent =
   | { type: "delta"; text: string }
   /** Fremdrift for strukturerede (JSON) svar, som ikke vises løbende. */
   | { type: "progress"; chars: number; step?: { done: number; total: number } }
+  /**
+   * Forventet varighed (#102), sendt før modellen kaldes. seconds: et skøn ud fra modellens målte
+   * hastighed og tidligere kørsler af opgaven. loading: modellen er ikke indlæst, så svaret venter
+   * først på indlæsningen (den tid er ikke med i skønnet).
+   */
+  | { type: "eta"; seconds?: number; loading?: boolean }
   /** Fjern de sidste `chars` tegn fra den viste tekst (fx indledning fra en runde, der endte med en søgning). */
   | { type: "retract"; chars: number }
   /** Kilder fra brugerens mapper, som svaret bygger på (F15). Sendes før svaret. */
@@ -220,6 +226,15 @@ export const ThinkingMode = z.enum(["default", "on", "off"]);
 export type ThinkingMode = z.infer<typeof ThinkingMode>;
 export const ReasoningEffort = z.enum(["default", "low", "medium", "high"]);
 export type ReasoningEffort = z.infer<typeof ReasoningEffort>;
+
+/**
+ * Forvarmning (#102): standardmodellen indlæses i baggrunden, når panelet åbnes, og når brugeren
+ * skifter model, så det første svar ikke venter på indlæsningen. local = kun når modelserveren
+ * kører på samme maskine (loopback); all = også på andre adresser (kan koste penge hos en
+ * cloud-udbyder og belaster en fælles server); off = aldrig.
+ */
+export const PreloadMode = z.enum(["off", "local", "all"]);
+export type PreloadMode = z.infer<typeof PreloadMode>;
 
 export const StructuredOutputMode = z.enum(["json_schema", "json_object", "none"]);
 export type StructuredOutputMode = z.infer<typeof StructuredOutputMode>;
@@ -337,6 +352,8 @@ export const Settings = z.object({
    * af politikken, så organisationen styrer, om agenten må skrive filer på maskinen.
    */
   agentExport: z.boolean().default(false),
+  /** Forvarmning af standardmodellen (#102). Kan forbydes af politikken. */
+  preload: PreloadMode.default("local"),
   /** Mappe med brugerdefinerede opgaver (F14). Kun bridge kan læse mapper; tom = <config>/tasks. */
   customTasksDir: z.string().max(1024).default(""),
   /** Brugerens faste instruktioner pr. vært (#78). Organisationens står i politikken og lægges før. */
@@ -364,11 +381,18 @@ export const Policy = z.object({
   agentScripts: z.boolean().default(true),
   /** Må agenten gemme et Excel-ark som .xlsx-fil (tillæg ADR-0012)? */
   agentExport: z.boolean().default(true),
+  /** Må standardmodellen forvarmes (#102)? En organisation kan slå det fra, fx på en fælles server. */
+  preload: z.boolean().default(true),
   /**
    * Organisationens faste instruktioner pr. vært (#78). De lægges før brugerens i systemprompten,
    * vises skrivebeskyttet under Indstillinger og kan ikke fjernes af brugeren.
    */
   instructions: HostInstructions.optional(),
+  /**
+   * Udfyld efter eksempel (#103): loft over antal rækker pr. kørsel. 0 slår opgaven fra. Udeladt =
+   * standardloftet (FILL_DEFAULT_MAX_ROWS). Motoren afviser kørsler over loftet.
+   */
+  fillMaxRows: z.number().int().min(0).max(50_000).optional(),
 });
 export type Policy = z.infer<typeof Policy>;
 

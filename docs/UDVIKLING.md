@@ -238,6 +238,8 @@ Eller med søgning via organisationens egen SearXNG:
 { "allowedHosts": ["127.0.0.1", "localhost", "llm.firma.local", "search.firma.local"], "locked": true, "search": { "provider": "searxng", "url": "https://search.firma.local" } }
 ```
 
+Forvarmning af modellen (#102) kan forbydes for alle med `"preload": false`. Uden nøglen bestemmer brugeren selv, og standarden er kun at forvarme mod adresser på maskinen selv.
+
 ## Fase 0 – manuel testliste
 Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabeloner: [TESTVEJLEDNING.md](TESTVEJLEDNING.md).
 
@@ -261,6 +263,17 @@ Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabelon
 - [ ] MIAI App på en maskine, hvor modellen er større end hukommelsen (eller tæt på): advarslen og forslaget passer. På en Mac med Apple Silicon står der intet om grafikkort; på Windows med grafikkort står det
 - [ ] LM Studio: vises modellens størrelse (feltet `size_bytes` i `/api/v1/models` er ikke bekræftet mod dokumentationen)?
 - [ ] Direkte tilstand: ingen linje om maskinens hukommelse. **Nulstil målinger** virker i begge tilstande, og `speed.json` er væk bagefter i bridge-tilstand
+
+**Forvarmning og tidsestimat (#102)**
+- [ ] Ollama: åbn panelet efter en genstart af Ollama. `ollama ps` viser standardmodellen kort efter, uden at der er kørt en opgave
+- [ ] Lad panelet stå i over 5 minutter, arbejd i dokumentet, og klik så i panelet: indlæses modellen igen? Får panelet overhovedet en `focus`- eller `visibilitychange`-hændelse i WebView2 og WKWebView, når man klikker tilbage fra dokumentet? (Ikke afprøvet i rigtig Office)
+- [ ] LM Studio, oMLX og llama.cpp: indlæser kaldet med ét tokens svar modellen, og bliver den liggende? (Ikke slået op i deres dokumentation.) LM Studio med "just-in-time"-indlæsning slået fra: hvad sker der?
+- [ ] Skift standardmodel og gem: den nye model indlæses. Fylder to modeller mere end hukommelsen, smider værktøjet så den gamle ud?
+- [ ] **Indlæs modellen på forhånd** sat til **Fra**: intet kald til modelserveren, før en opgave køres. Med en adresse uden for maskinen og standardvalget: heller intet kald
+- [ ] `"preload": false` i `policy.json`: valget er låst, og der forvarmes ikke
+- [ ] Kør Forenkl på en halv side efter et par kørsler: "Forventet tid" vises, og skønnet er i nærheden af den faktiske tid. Notér afvigelsen for en hurtig og en langsom model
+- [ ] Med en kold model står der, at modellen indlæses først
+- [ ] Et langt dokument, der deles op: resttiden ved "del x af y" falder nogenlunde jævnt
 
 **Office på nettet: lokal netværksadgang (#74)**
 
@@ -409,6 +422,18 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Svar med `[¶12]`: luk og åbn task pane – linket markerer stadig afsnittet
 - [ ] Gem dokumentet under et nyt navn: den tomme chat foreslår samtalen fra det gamle navn, og den kan fortsættes
 - [ ] **Slet al chathistorik** under Indstillinger: ingen samtaler er tilbage i nogen dokumenter
+
+**Excel – udfyld efter eksempel (#103)** (simuleringen kender kun de Excel-kald, add-in'et bruger; et ark med 500 tekstrækker, fx posteringer, og en tom kategorikolonne med 3–5 udfyldte eksempler):
+- [ ] Panelet foreslår den tomme kolonne som mål og de andre som input; **Forhåndsvis** viser 10 rækker, og arket er urørt, og Ctrl+Z har intet nyt trin, før der godkendes
+- [ ] 500 rækker med en 4B-model (fx `qwen3:4b`) og en 12–14B-model: notér tiden pr. portion, om tidsestimatet passer, og hvor mange rækker der springes over
+- [ ] Værdierne følger eksemplerne (stavning, sprog), og en række uden nok information ender tom og i listen over sprungne rækker i stedet for at blive gættet
+- [ ] **Stop** midt i kørslen: de rækker, der er nået, står i arket og er markeret, resten er tomme
+- [ ] Microsoft 365 (ExcelApi 1.20): **ét** Ctrl+Z fjerner alle udfyldte værdier og markeringen; panelets **Fortryd** gør det samme i ældre Excel
+- [ ] Skriv i en tom målcelle, mens kørslen er i gang: cellen overskrives ikke, og panelet tæller rækken som ikke skrevet, fordi arket er ændret undervejs
+- [ ] En model, der svarer `=HYPERLINK(...)`: cellen viser teksten med apostrof og er ikke en formel; tal i en talkolonne er tal (højrestillet, kan summeres)
+- [ ] Struktureret output "Ingen": panelet forklarer hvorfor, og **Forhåndsvis** er slået fra
+- [ ] Politik `fillMaxRows: 100` (bridge-politik eller `miai-config.json`): kun de første 100 tomme rækker udfyldes, og **Udfyld flere** tager de næste; `fillMaxRows: 0` slår funktionen fra
+- [ ] Excel på web og en markering med en filtreret tabel: notér, om skjulte rækker udfyldes (de læses som alle andre rækker)
 
 **Agent i PowerPoint – formatering** (præsentation med firmaskabelon, fed ord i en punktliste, farvet tekst):
 - [ ] Erstat et tal i et punkt med fed tekst foran: kun tallet skifter, fed og farve bevares

@@ -34,6 +34,7 @@ import {
   type KnownTool,
   type ModelSpeed,
   type Policy,
+  type PreloadMode,
   type ProbeResult,
   type ReasoningEffort,
   type Settings,
@@ -74,6 +75,7 @@ const PRESETS: KnownTool[] = [...KNOWN_TOOLS, { id: "custom", name: "Andet / Oth
 
 /** presence_penalty-forudindstillinger. "" = sendes ikke (serverens standard). */
 const THINKING_MODES: ThinkingMode[] = ["default", "on", "off"];
+const PRELOAD_MODES: PreloadMode[] = ["local", "all", "off"];
 const EFFORTS: ReasoningEffort[] = ["default", "low", "medium", "high"];
 
 const PENALTY_PRESETS = [
@@ -524,6 +526,27 @@ export function SettingsTab({
               speeds={speeds}
               onChange={(next) => setSettings({ ...settings, ...next })}
             />
+            {/* Forvarmning (#102): som standard kun mod modelservere på maskinen selv; kan forbydes af politikken. */}
+            <Field
+              label={t("preload")}
+              hint={
+                policy.preload === false ? t("preloadForbidden") : settings.preload === "all" ? `${t("preloadHint")} ${t("preloadAllHint")}` : t("preloadHint")
+              }
+            >
+              <Dropdown
+                data-testid="preload"
+                disabled={policy.preload === false}
+                value={t(`preload_${policy.preload === false ? "off" : settings.preload}`)}
+                selectedOptions={[policy.preload === false ? "off" : settings.preload]}
+                onOptionSelect={(_, d) => setSettings({ ...settings, preload: (d.optionValue as PreloadMode) ?? "local" })}
+              >
+                {PRELOAD_MODES.map((m) => (
+                  <Option key={m} value={m}>
+                    {t(`preload_${m}`)}
+                  </Option>
+                ))}
+              </Dropdown>
+            </Field>
           </AccordionPanel>
         </AccordionItem>
 

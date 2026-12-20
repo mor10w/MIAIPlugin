@@ -37,3 +37,12 @@ export function verdictText(t: T, lang: Lang, group: ModelGroupId, tokensPerSec:
   const label = MODEL_GROUPS.find((g) => g.id === group)!.label[lang];
   return t(`speedVerdict_${speedVerdict(group, tokensPerSec)}`, { group: label });
 }
+
+/**
+ * Et tidsskøn i runde tal (#102): "ca. 20 sek." eller "ca. 3 min.". Sekunder rundes til nærmeste 5
+ * (mindst 5), og fra halvandet minut vises hele minutter – et præcist tal ville love for meget.
+ */
+export function formatEta(t: T, seconds: number): string {
+  if (seconds < 90) return t("etaSeconds", { n: Math.max(5, Math.round(seconds / 5) * 5) });
+  return t("etaMinutes", { n: Math.round(seconds / 60) });
+}

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { hasImages, withAttachments } from "./attachments.js";
 import { isDegenerating } from "./degenerate.js";
+import { FILL_RANGE_TASK, fillProblem } from "./fill.js";
 import { extractJson } from "./json.js";
 import {
   listModelEntries,
@@ -16,8 +17,8 @@ import {
 import { clearNativeCache, contextFix, fetchNativeModelInfo, MIN_AGENT_CONTEXT, type ModelDetails, type ModelServer } from "./modelInfo.js";
 import { isUrlAllowed } from "./policy.js";
 import { CHARS_PER_TOKEN, chunkChars, estimateMessages, looksTruncated, outputBudget, splitIntoChunks } from "./context.js";
-import type { CallTiming } from "./speed.js";
-import { doc, instructionsBlock, system, textFormat, withInstructions, type TaskDefinition } from "./tasks.js";
+import { estimateSeconds, ETA_MIN_SECONDS, taskInputChars, type CallTiming, type ModelSpeed } from "./speed.js";
+import { CELL_ASK_TASK, doc, instructionsBlock, system, textFormat, withInstructions, type TaskDefinition } from "./tasks.js";
 import { ThinkFilter } from "./think.js";
 import { chosenModel } from "./modelGroups.js";
 import {
@@ -168,6 +169,8 @@ export interface EngineDeps {
   tools?: ToolExecutor;
   /** Uret (til tests). Standard: maskinens. */
   now?: () => Date;
+  /** Modellens målte hastighed (#100), hvis den kendes. Bruges til tidsestimatet (#102). */
+  speed?: (model: string) => ModelSpeed | undefined;
 }
 
 export interface TaskSummary {
@@ -178,6 +181,11 @@ export interface TaskSummary {
   usage?: { promptTokens?: number; completionTokens?: number };
   /** Tid til første tegn og hvor hurtigt modellen skrev (#100). Mangler, hvis modellen intet skrev. */
   timing?: CallTiming;
+  /**
+   * Tegn i det, opgaven arbejdede på (#102), så kørslen kan indgå i grundlaget for tidsestimatet.
+   * Mangler ved opdeling af lange tekster: dér er det skrevne ikke sammenligneligt med en almindelig kørsel.
+   */
+  runInputChars?: number;
 }
 
 /** Kører en opgave og udsender TaskEvents. Kaster ved fejl (kalderen omsætter til en "error"-event). */
@@ -219,6 +227,12 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
   // ved afsnitsgrænser; hver del opsummeres, og den afsluttende kørsel arbejder på del-resuméerne.
   const mapReduce = task.chunking === "map-reduce" && req.context.text.length > chunkChars(contextTokens);
 
+  // Udfyld efter eksempel (#103): uden struktureret output ville svaret være et gæt, og politikkens
+  // loft over antal rækker håndhæves her, så det gælder både direkte og via bridgen.
+  if (task.id === FILL_RANGE_TASK) {
+    const problem = fillProblem(req, policy, ep.structuredOutput);
+    if (problem) throw new InputError(problem);
+  }
   const temperature = task.temperature ?? settings.temperature;
   const started = Date.now();
   let usage: TaskSummary["usage"];
@@ -239,6 +253,18 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
   const maxTokensSetting = tuning.maxTokens ? Math.min(settings.maxTokens, tuning.maxTokens) : settings.maxTokens;
   const thinking = tuning.noThinking ? "off" : settings.thinking === "default" ? undefined : settings.thinking;
 
+  // Tidsestimat (#102): et skøn ud fra modellens hastighed og tidligere kørsler af opgaven. Ved
+  // opdeling vises fremdriften i stedet. Regnearksfunktionen og interne opgaver får intet skøn.
+  const runInputChars = taskInputChars(req.context);
+  if (!task.internal && task.id !== CELL_ASK_TASK) {
+    const seconds = mapReduce
+      ? undefined
+      : estimateSeconds(deps.speed?.(model), { task: task.id, inputChars: runInputChars, scales: task.input === "selection" });
+    const loading = details.loaded === false;
+    if ((seconds !== undefined && seconds >= ETA_MIN_SECONDS) || loading)
+      emit({ type: "eta", ...(seconds !== undefined && seconds >= ETA_MIN_SECONDS ? { seconds: Math.round(seconds) } : {}), ...(loading ? { loading } : {}) });
+  }
+
   // Hastighed (#100): hvert modelkald måles, og kørslens kald lægges sammen.
   let timing: CallTiming | undefined;
   const addTiming = (t0: number, firstText: number | undefined, firstGen: number | undefined, lastGen: number, chars: number, tokens: number | undefined) => {
@@ -246,6 +272,7 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
     timing = {
       // Tid til første tegn gælder kørslens første kald: det er dét, brugeren venter på.
       firstMs: timing ? timing.firstMs : (firstText ?? firstGen) - t0,
+      waitMs: timing ? timing.waitMs : firstGen - t0,
       genMs: (timing?.genMs ?? 0) + (lastGen - firstGen),
       outputTokens: (timing?.outputTokens ?? 0) + (tokens ?? Math.ceil(chars / CHARS_PER_TOKEN)),
       estimated: (timing?.estimated ?? false) || tokens === undefined,
@@ -491,6 +518,7 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
     output,
     usage,
     ...(timing ? { timing } : {}),
+    ...(mapReduce ? {} : { runInputChars }),
     durationMs: Date.now() - started,
     // Tegn sendt til modellen: den afsluttende kørsel + ved map-reduce også alle dele.
     inputChars: messages.reduce((n, m) => n + (m.content?.length ?? 0), 0) + (mapReduce ? req.context.text.length : 0),
