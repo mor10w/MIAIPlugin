@@ -366,7 +366,22 @@ test("samtalen huskes pr. dokument og ryddes med 'Ny samtale' (#26)", async ({ o
 });
 
 test("samtalen huskes ikke for dokumenter uden adresse, eller når det er slået fra (#26)", async ({ open }) => {
-  const stored = (page: import("@playwright/test").Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("miai.chat.")));
+  // Hverken i localStorage eller i IndexedDB (#106).
+  const stored = (page: import("@playwright/test").Page) =>
+    page.evaluate(
+      () =>
+        new Promise<string[]>((ok) => {
+          const local = Object.keys(localStorage).filter((k) => k.startsWith("miai.chat."));
+          const open = indexedDB.open("miai-chat", 1);
+          open.onerror = () => ok(local);
+          open.onsuccess = () => {
+            const db = open.result;
+            if (!db.objectStoreNames.contains("chats")) return ok(local);
+            const r = db.transaction("chats").objectStore("chats").getAllKeys();
+            r.onsuccess = () => ok([...local, ...(r.result as string[])]);
+          };
+        }),
+    );
   const ask = async (tp: Awaited<ReturnType<typeof open>>) => {
     tp.model.reply = () => ({ stream: ["Svar."] });
     await tp.tab("Chat");

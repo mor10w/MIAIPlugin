@@ -419,10 +419,13 @@ Spørg om dit dokument eller få hjælp til Office. **Brug markering/dokument so
 - **Markeringen vises**: under skrivefeltet står, hvad chatten bruger som kontekst lige nu, fx "Markering: Ark1!B2:B9", "Markering: 42 ord" eller "Intet markeret – hele dokumentet bruges". Den følger med, når du markerer noget andet.
 - **Samtalen bliver stående, når du skifter fane**, fx til Indstillinger og tilbage: et svar, der er ved at blive skrevet, skrives færdigt imens, og en plan, din kladde og dine vedhæftninger er der stadig.
 - **Samtalen huskes pr. dokument**: åbner du MIAI igen på samme dokument, er samtalen der stadig, og den går med som historik til modellen.
-  - Den gemmes kun på denne maskine (i task panes lager), højst 40 beskeder pr. dokument og 20 dokumenter.
+  - Den gemmes kun på denne maskine, i task panes database (IndexedDB): højst 400 beskeder pr. dokument og 100 dokumenter. Kan Office ikke bruge databasen, gemmes den som før i task panes lager (højst 40 beskeder og 20 dokumenter). En samtale, der er gemt med en ældre version af MIAI, flyttes automatisk med.
   - Dokumenter, der ikke er gemt endnu, huskes ikke.
   - Planer fra agenten gemmes som tekst (opsummering og udfald) og kan ikke udføres igen fra en gammel samtale.
-  - **Ny samtale** sletter den. Under *Indstillinger* kan du slå **Husk samtalen pr. dokument** fra.
+  - Henvisninger til afsnit i Word (`[¶12]`) virker også, når du åbner samtalen igen: de afsnit, svaret henviste til, gemmes med svaret (for de 20 nyeste svar).
+  - **Lange samtaler opsummeres**: fylder samtalen for meget af modellens kontekst, lægger MIAI de ældste beskeder sammen til et kort resumé, før næste svar ("Opsummerer ældre beskeder…"). Modellen får resuméet og de nyeste beskeder. En linje i samtalen viser, hvor resuméet begynder, og **Vis resumé** viser det. Beskederne står der stadig, så du kan læse dem.
+  - **Fortsæt en tidligere samtale**: har du kopieret eller omdøbt filen, er samtalen ikke med, fordi den hører til filens adresse. Er chatten tom, foreslår MIAI de seneste samtaler fra andre filer, og et tryk fortsætter samtalen her.
+  - **Ny samtale** sletter samtalen for dokumentet. Under *Indstillinger → Privatliv og politik* sletter **Slet al chathistorik** den for alle dokumenter, og du kan slå **Husk samtalen pr. dokument** fra.
 - **Klikbare henvisninger**: i Excel bliver celleadresser i et svar (`C2:C5`, `B7`, `Budget!B2`) til links, der markerer cellerne og skifter til arket; i PowerPoint går "slide 3" til sliden. En enkelt celle linkes kun, når den ligger inden for arkets data, så "Q1 2026" ikke bliver et link. Adresser i kodeblokke linkes ikke.
   - **Word**: når hele dokumentet er konteksten (intet er markeret), ser modellen dokumentet med et nummer foran hvert afsnit og henviser til afsnit med en markør som `[¶12]`. Markøren er et link, der markerer afsnittet i dokumentet. En tabelrække tæller som ét sted (markøren peger på rækkens første celle).
   - Har du ændret dokumentet siden svaret, findes afsnittet igen på begyndelsen af sin tekst – fx når et afsnit længere oppe er slettet eller indsat. Er selve afsnittet rettet eller slettet, markeres stedet, hvor det stod.

@@ -13,6 +13,11 @@ export interface StoredMessage {
   /** Svaret var en plan fra agenten; `log` er udfaldet, som modellen skal kende i opfølgninger. */
   planned?: boolean;
   log?: string;
+  /**
+   * Word (#77, #106): de afsnit, svaret kunne henvise til, så henvisningerne også virker i en
+   * genåbnet samtale. Gemmes kun i IndexedDB (chatHistory.ts), ikke i localStorage.
+   */
+  paragraphs?: { text: string; style: string; n?: number; cell?: { table: number; row: number; col: number }; list?: boolean; table?: boolean }[];
 }
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -33,6 +38,9 @@ export function documentKey(url: string | null | undefined): string | null {
   }
   return (h >>> 0).toString(16).padStart(8, "0") + url.length.toString(16);
 }
+
+/** Dokumenterne med en gemt samtale i localStorage, nyeste først. */
+export const storedKeys = (store: Store): string[] => readIndex(store);
 
 const readIndex = (store: Store): string[] => {
   try {

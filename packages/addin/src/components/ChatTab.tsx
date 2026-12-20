@@ -11,6 +11,7 @@ import {
   Attach16Regular,
   Attach20Regular,
   Dismiss12Regular,
+  History20Regular,
 } from "@fluentui/react-icons";
 import {
   attachmentsText,
@@ -19,6 +20,11 @@ import {
   hasMarkdownTable,
   citableParagraphs,
   MAX_ATTACHMENTS,
+  CHAT_SUMMARY_MAX_CHARS,
+  CHAT_SUMMARY_TASK,
+  historyBudgetChars,
+  planHistory,
+  transcript,
   type AgentPlan,
   type ApplyMode,
   type Attachment,
@@ -30,7 +36,8 @@ import { useBackend } from "../backend";
 import type { HostAdapter } from "../hosts";
 import { documentUrl, watchSelection } from "../hosts/selection";
 import type { SelectionInfo } from "../hosts/types";
-import { clearChat, documentKey, loadChat, saveChat } from "../chatStore";
+import { documentKey } from "../chatStore";
+import { fileName, openChatHistory, type ChatListing, type ChatSummary } from "../chatHistory";
 import { useI18n } from "../i18n";
 import { TaskNotices } from "./TaskNotices";
 import { extractGraphic } from "../svg";
@@ -124,6 +131,16 @@ const useStyles = makeStyles({
   // Markeringen hører til kontakten for kontekst: på sin egen linje lige under den, på linje med teksten.
   selection: { flexBasis: "100%", paddingLeft: tokens.spacingHorizontalS, marginTop: `calc(-1 * ${tokens.spacingVerticalXS})` },
   muted: { color: tokens.colorNeutralForeground3 },
+  summaryNote: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: tokens.spacingHorizontalS,
+    paddingBlock: tokens.spacingVerticalXS,
+    borderBottom: `${tokens.strokeWidthThin} dashed ${tokens.colorNeutralStroke2}`,
+  },
+  summaryText: { flexBasis: "100%", whiteSpace: "pre-wrap", color: tokens.colorNeutralForeground2 },
+  recent: { display: "flex", flexDirection: "column", alignItems: "stretch", gap: tokens.spacingVerticalXS, marginTop: tokens.spacingVerticalM },
   /** Zone med apply-knapper + agent-forslag under det seneste chat-svar. */
   applyZone: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalS },
   agentSuggest: {
@@ -153,7 +170,7 @@ type Message = ChatMessage & {
   planned?: boolean;
   /**
    * Word (#77): dokumentets afsnit, som modellen så dem – det, svarets henvisninger ([¶12]) peger på.
-   * Gemmes ikke med samtalen (det er dokumentets indhold), så svar fra en tidligere samtale har ingen links.
+   * Gemmes med samtalen i IndexedDB (#106), så henvisningerne virker i en genåbnet samtale.
    */
   paragraphs?: DocContext["paragraphs"];
 };
@@ -211,6 +228,7 @@ export function historyContent(m: Message): string {
  */
 export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostAdapter; onUseAgent?: (req: AgentRequest) => void; active?: boolean }) {
   const { t, lang } = useI18n();
+  const nf = new Intl.NumberFormat(lang === "da" ? "da-DK" : "en-GB");
   const s = useStyles();
   const kit = useKitStyles();
   const api = useBackend();
@@ -228,6 +246,16 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
   /** Kan chatten søge på nettet? Kun med bridgen, når brugeren har slået det til, og politikken tillader det. */
   const [canSearch, setCanSearch] = useState(false);
   const loaded = useRef(false);
+  /** Resuméet af de ældste beskeder i en lang samtale (#106). */
+  const [summary, setSummary] = useState<ChatSummary | undefined>();
+  const [showSummary, setShowSummary] = useState(false);
+  /** Er chatten ved at opsummere de ældste beskeder (mellem to svar)? */
+  const [summarizing, setSummarizing] = useState(false);
+  /** Modellens kontekst i tokens, når motoren har oplyst den – historikkens budget følger den. */
+  const contextTokens = useRef<number | undefined>(undefined);
+  /** Samtaler om andre dokumenter, der kan fortsættes her (fx i en kopi eller en omdøbt fil). */
+  const [recent, setRecent] = useState<ChatListing[]>([]);
+  const [loadedTick, setLoadedTick] = useState(0);
   useEffect(() => {
     api.settings().then(
       (v) => {
@@ -235,8 +263,22 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
         const on = v.settings.chatHistory !== false;
         setRemember(on);
         if (on && !loaded.current) {
-          const stored = loadChat(docKey);
-          if (stored.length) setMessages((now) => (now.length ? now : stored));
+          // Historikken (#106): IndexedDB, eller localStorage, hvis IndexedDB ikke findes.
+          void openChatHistory()
+            .then(async (h) => {
+              const rec = docKey ? await h.load(docKey) : undefined;
+              if (rec?.messages.length) {
+                setMessages((now) => (now.length ? now : rec.messages));
+                setSummary((now) => now ?? rec.summary);
+              }
+              setRecent((await h.recent(4)).filter((r) => r.key !== docKey).slice(0, 3));
+            })
+            .catch(() => {})
+            .finally(() => {
+              loaded.current = true;
+              setLoadedTick((n) => n + 1);
+            });
+          return;
         }
         loaded.current = true;
       },
@@ -244,15 +286,36 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
     );
   }, [api, docKey, shown]);
   useEffect(() => {
-    if (!remember || !loaded.current) return;
-    // Planer gemmes som tekst (opsummering og udfald) – ikke med dokumentets indhold.
-    saveChat(
-      docKey,
-      messages.flatMap((m) =>
-        m.role === "system" ? [] : [{ role: m.role, content: m.content, model: m.model, ...(m.plan || m.planned ? { planned: true, log: m.log } : {}) }],
-      ),
+    if (!remember || !loaded.current || !docKey) return;
+    // Planer gemmes som tekst (opsummering og udfald) – ikke med dokumentets indhold. Afsnittene, et
+    // svar henviste til, gemmes med (#106), så henvisningerne virker i en genåbnet samtale.
+    const stored = messages.flatMap((m) =>
+      m.role === "system"
+        ? []
+        : [
+            {
+              role: m.role,
+              content: m.content,
+              model: m.model,
+              ...(m.plan || m.planned ? { planned: true, log: m.log } : {}),
+              ...(m.paragraphs ? { paragraphs: m.paragraphs } : {}),
+            },
+          ],
     );
-  }, [messages, remember, docKey]);
+    void openChatHistory()
+      .then((h) => h.save({ key: docKey, name: fileName(documentUrl()), messages: stored, ...(summary ? { summary } : {}) }))
+      .catch(() => {});
+  }, [messages, summary, remember, docKey, loadedTick]);
+  /** Fortsætter en samtale fra et andet dokument her (#106), fx når filen er kopieret eller omdøbt. */
+  const continueFrom = async (key: string) => {
+    const rec = await openChatHistory()
+      .then((h) => h.load(key))
+      .catch(() => undefined);
+    if (!rec) return;
+    setMessages(rec.messages);
+    setSummary(rec.summary);
+    setRecent([]);
+  };
   // Markeringen lige nu (#26): vises ved skrivefeltet og følger brugerens markering.
   const [selection, setSelection] = useState<SelectionInfo | null | undefined>(undefined);
   useEffect(() => {
@@ -358,13 +421,29 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
     if (!prompt || running) return;
     const extra = opts.extra ?? {};
     setDraft("");
-    const history = messages.map((m) => ({ role: m.role, content: historyContent(m) }));
     // Vedhæftninger hører til denne besked og ryddes fra skrivefeltet, når den er sendt.
     const sent = opts.echo === false ? [] : attachments;
     setAttachments([]);
     setAttachError(undefined);
     if (opts.echo !== false) setMessages([...messages, { role: "user", content: prompt, ...(sent.length ? { attachments: sent } : {}) }]);
     setLastUserPrompt(prompt);
+    // Lange samtaler (#106): fylder historikken for meget af modellens kontekst, lægges de ældste
+    // beskeder sammen til ét resumé – nu, før svaret, aldrig midt i det.
+    const all = messages.map((m) => ({ role: m.role, content: historyContent(m) }));
+    let sum = summary;
+    const planned = planHistory(all, historyBudgetChars(contextTokens.current), sum?.covers ?? 0, sum?.text.length ?? 0);
+    if (planned.summarize) {
+      setSummarizing(true);
+      const r = await start(CHAT_SUMMARY_TASK, {
+        context: { host: adapter.host, text: transcript(all.slice(planned.summarize.from, planned.summarize.to)), isWholeDocument: false },
+        params: { language: lang === "da" ? "Danish" : "English", ...(sum ? { previous: sum.text } : {}) },
+      }).finally(() => setSummarizing(false));
+      const text = r.status === "done" ? r.text.trim().slice(0, CHAT_SUMMARY_MAX_CHARS) : "";
+      // Fejler resuméet, udelades de ældste beskeder blot (som før #106), og det gamle resumé står.
+      if (text) setSummary((sum = { text, covers: planned.summarize.to }));
+    }
+    const history = all.slice(planned.start);
+    const summaryParam: Record<string, string> = sum && sum.covers > 0 ? { historySummary: sum.text } : {};
     // Et ønske om at ændre dokumentet: agenten laver en plan, som vises i samtalen. Intet ændres,
     // før brugeren har godkendt den. Dokumentet hentes altid (planen skal pege på noget konkret).
     const makePlan = async (planExtra: Record<string, string>) => {
@@ -382,7 +461,12 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       const final = await planWithReads(
         start,
         adapter,
-        { context: ctx, params: { prompt, language: lang === "da" ? "Danish" : "English", ...planExtra }, history: history.slice(-12), attachments: sent },
+        {
+          context: ctx,
+          params: { prompt, language: lang === "da" ? "Danish" : "English", ...summaryParam, ...planExtra },
+          history: history.slice(-12),
+          attachments: sent,
+        },
         (addresses) => setReading(addresses ? addresses.join(", ") : null),
       ).finally(() => setPlanning(false));
       const plan = final.result as AgentPlan | undefined;
@@ -416,8 +500,9 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
       : { host: adapter.host, text: "", isWholeDocument: false };
     ctxRef.current = ctx;
     setLastCtx(useContext ? ctx : null);
-    const params: Record<string, string> = { prompt, ...(knowledgeOn && useKnowledge ? { useKnowledge: "true" } : {}) };
-    const final = await start("chat", { context: ctx, params, history: history.slice(-20), attachments: sent });
+    const params: Record<string, string> = { prompt, ...summaryParam, ...(knowledgeOn && useKnowledge ? { useKnowledge: "true" } : {}) };
+    const final = await start("chat", { context: ctx, params, history, attachments: sent });
+    if (final.contextTokens) contextTokens.current = final.contextTokens;
     if (!final.text) return;
     // Modellen skrev en plan og dens udfald som tekst: intet er ændret. Må chatten ændre dokumentet,
     // laver agenten den rigtige plan; ellers siges det, og knappen til agenten vises under svaret.
@@ -464,17 +549,38 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
             title={t("chatEmptyTitle")}
             text={t("chatEmptyText")}
             action={
-              <div className={s.suggestions}>
-                {suggestions.map((q) => (
-                  <Button key={q} appearance="secondary" className={s.suggestion} onClick={() => void send(q)}>
-                    {q}
-                  </Button>
-                ))}
-              </div>
+              <>
+                <div className={s.suggestions}>
+                  {suggestions.map((q) => (
+                    <Button key={q} appearance="secondary" className={s.suggestion} onClick={() => void send(q)}>
+                      {q}
+                    </Button>
+                  ))}
+                </div>
+                {remember && recent.length > 0 && (
+                  <div className={s.recent} data-testid="chat-recent">
+                    <Caption1 className={s.muted}>{t("chatContinueTitle")}</Caption1>
+                    {recent.map((r) => (
+                      <Button key={r.key} size="small" appearance="subtle" icon={<History20Regular />} onClick={() => void continueFrom(r.key)}>
+                        {t("chatContinue", { name: r.name ?? "", n: nf.format(r.count) })}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </>
             }
           />
         )}
-        {messages.map((m, i) =>
+        {messages.map((m, i) => [
+          summary && i === summary.covers && (
+            <div key={`summary-${i}`} className={s.summaryNote} data-testid="chat-summary">
+              <Caption1 className={s.muted}>{t("chatSummarized", { n: nf.format(summary.covers) })}</Caption1>
+              <Button size="small" appearance="transparent" onClick={() => setShowSummary((v) => !v)} aria-expanded={showSummary}>
+                {t(showSummary ? "chatSummaryHide" : "chatSummaryShow")}
+              </Button>
+              {showSummary && <Caption1 className={s.summaryText}>{summary.text}</Caption1>}
+            </div>
+          ),
           m.role === "user" ? (
             <div key={i} className={mergeClasses(s.user, kit.appear)}>
               {m.content}
@@ -581,7 +687,7 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
               )}
             </div>
           ),
-        )}
+        ])}
         {running && (
           <div className={mergeClasses(s.bot, kit.appear)}>
             <div className={s.botHead}>
@@ -594,10 +700,13 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
                 {t("searching")}: {state.searchQuery}…
               </Caption1>
             )}
-            {state.text && !planning ? (
+            {state.text && !planning && !summarizing ? (
               <Markdown text={state.text} />
             ) : (
-              <TextSkeleton lines={2} label={planning ? (reading ? t("agentReading", { what: reading }) : t("chatPlanning")) : t("working")} />
+              <TextSkeleton
+                lines={2}
+                label={summarizing ? t("chatSummarizing") : planning ? (reading ? t("agentReading", { what: reading }) : t("chatPlanning")) : t("working")}
+              />
             )}
             {state.sources && <SourceList sources={state.sources} api={api.knowledge} />}
           </div>
@@ -698,8 +807,12 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
                 icon={<ChatAdd20Regular />}
                 onClick={() => {
                   setMessages([]);
+                  setSummary(undefined);
                   setLastCtx(null);
-                  clearChat(docKey);
+                  if (docKey)
+                    void openChatHistory()
+                      .then((h) => h.remove(docKey))
+                      .catch(() => {});
                 }}
               />
             </Tooltip>

@@ -402,6 +402,14 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Excel 2019 eller ældre (uden ExcelApi 1.12): **Find fejlkilden** viser forklaringen om, at Excel ikke kan spore, **Forklar formel** virker som før, og agenten læser områder i stedet for at spore
 - [ ] Excel 2021 (ExcelApi 1.12–1.14 uden 1.15): sporing af både præcedenter og afhængige virker; notér, hvilke requirement sets der meldes understøttet på Windows, Mac og web
 
+**Chathistorik (#106)** (Word på Windows, Mac og web):
+- [ ] Opdatér fra en version før #106 med en gemt samtale: samtalen er der stadig efter opdateringen
+- [ ] Mac (WKWebView): samtalen huskes efter genstart af Word; notér, om IndexedDB bruges (DevTools → Application) eller localStorage
+- [ ] En lang samtale med en model med 8k kontekst: "Opsummerer ældre beskeder…" vises mellem to svar, linjen med **Vis resumé** står i samtalen, og svarene husker det, der står i resuméet
+- [ ] Svar med `[¶12]`: luk og åbn task pane – linket markerer stadig afsnittet
+- [ ] Gem dokumentet under et nyt navn: den tomme chat foreslår samtalen fra det gamle navn, og den kan fortsættes
+- [ ] **Slet al chathistorik** under Indstillinger: ingen samtaler er tilbage i nogen dokumenter
+
 **Agent i PowerPoint – formatering** (præsentation med firmaskabelon, fed ord i en punktliste, farvet tekst):
 - [ ] Erstat et tal i et punkt med fed tekst foran: kun tallet skifter, fed og farve bevares
 - [ ] Ny tekst i en pladsholder: skabelonens skrifttype, størrelse, farve og punkttegn bevares; fed på markerede ord
