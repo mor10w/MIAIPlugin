@@ -4,7 +4,10 @@ import {
   CELL_ASK_TASK,
   parseSpeeds,
   recordSpeed,
+  speedFor,
+  warmModel,
   type ModelSpeed,
+  type WarmResult,
   checkSettings,
   clearModelCache,
   defaultPolicy,
@@ -262,6 +265,22 @@ export class DirectBackend implements Backend {
     store.set(KEY_SPEED, "[]");
   }
 
+  async warm(): Promise<WarmResult> {
+    const settings = this.settingsNow;
+    const r = await warmModel(settings, this.policyNow, { client: this.client });
+    // En indlæsning er et udgående kald (uden indhold) og står derfor i audit-loggen.
+    if (r.status === "loaded" || r.status === "failed")
+      this.pushAudit({
+        ts: new Date().toISOString(),
+        kind: "warm",
+        host: epHost(activeEndpoint(settings).baseUrl),
+        model: r.model,
+        status: r.status === "loaded" ? "ok" : "error",
+        ...(r.status === "loaded" ? { durationMs: r.ms } : {}),
+      });
+    return r;
+  }
+
   /** Indbygget opgave, evt. suppleret med brugerdefinerede fra localStorage. */
   private resolveTask(id: string): TaskDefinition | undefined {
     const builtin = getTask(id);
@@ -314,12 +333,27 @@ export class DirectBackend implements Backend {
     const settings = this.settingsNow;
     const ep = activeEndpoint(settings);
     try {
-      const summary = await executeTask(task, req, { settings, endpoint: ep, policy: this.policyNow, emit: onEvent, signal, client: this.client });
+      const summary = await executeTask(task, req, {
+        settings,
+        endpoint: ep,
+        policy: this.policyNow,
+        emit: onEvent,
+        signal,
+        client: this.client,
+        // Til tidsestimatet (#102): modellens målte hastighed og hvor meget opgaven plejer at skrive.
+        speed: (model) =>
+          speedFor(
+            load(KEY_SPEED, parseSpeeds, () => []),
+            ep.baseUrl,
+            model,
+          ),
+      });
       // Hastighed (#100). Regnearksfunktionen kører flere kald ad gangen, som deler serverens kraft,
       // og interne opgaver (forbindelsestjekket) er for korte: begge holdes ude af gennemsnittet.
       if (summary.timing && !task.internal && id !== CELL_ASK_TASK) {
         const speeds = load(KEY_SPEED, parseSpeeds, () => []);
-        store.set(KEY_SPEED, JSON.stringify(recordSpeed(speeds, ep.baseUrl, summary.model, summary.timing, Date.now())));
+        const run = summary.runInputChars !== undefined ? { task: id, inputChars: summary.runInputChars } : undefined;
+        store.set(KEY_SPEED, JSON.stringify(recordSpeed(speeds, ep.baseUrl, summary.model, summary.timing, Date.now(), run)));
       }
       if (settings.auditLog) {
         this.pushAudit({
