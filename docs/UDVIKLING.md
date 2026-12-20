@@ -238,6 +238,8 @@ Eller med søgning via organisationens egen SearXNG:
 { "allowedHosts": ["127.0.0.1", "localhost", "llm.firma.local", "search.firma.local"], "locked": true, "search": { "provider": "searxng", "url": "https://search.firma.local" } }
 ```
 
+Forvarmning af modellen (#102) kan forbydes for alle med `"preload": false`. Uden nøglen bestemmer brugeren selv, og standarden er kun at forvarme mod adresser på maskinen selv.
+
 ## Fase 0 – manuel testliste
 Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabeloner: [TESTVEJLEDNING.md](TESTVEJLEDNING.md).
 
@@ -261,6 +263,17 @@ Skal afprøves i Office desktop. Trin for trin, med testdata og resultatskabelon
 - [ ] MIAI App på en maskine, hvor modellen er større end hukommelsen (eller tæt på): advarslen og forslaget passer. På en Mac med Apple Silicon står der intet om grafikkort; på Windows med grafikkort står det
 - [ ] LM Studio: vises modellens størrelse (feltet `size_bytes` i `/api/v1/models` er ikke bekræftet mod dokumentationen)?
 - [ ] Direkte tilstand: ingen linje om maskinens hukommelse. **Nulstil målinger** virker i begge tilstande, og `speed.json` er væk bagefter i bridge-tilstand
+
+**Forvarmning og tidsestimat (#102)**
+- [ ] Ollama: åbn panelet efter en genstart af Ollama. `ollama ps` viser standardmodellen kort efter, uden at der er kørt en opgave
+- [ ] Lad panelet stå i over 5 minutter, arbejd i dokumentet, og klik så i panelet: indlæses modellen igen? Får panelet overhovedet en `focus`- eller `visibilitychange`-hændelse i WebView2 og WKWebView, når man klikker tilbage fra dokumentet? (Ikke afprøvet i rigtig Office)
+- [ ] LM Studio, oMLX og llama.cpp: indlæser kaldet med ét tokens svar modellen, og bliver den liggende? (Ikke slået op i deres dokumentation.) LM Studio med "just-in-time"-indlæsning slået fra: hvad sker der?
+- [ ] Skift standardmodel og gem: den nye model indlæses. Fylder to modeller mere end hukommelsen, smider værktøjet så den gamle ud?
+- [ ] **Indlæs modellen på forhånd** sat til **Fra**: intet kald til modelserveren, før en opgave køres. Med en adresse uden for maskinen og standardvalget: heller intet kald
+- [ ] `"preload": false` i `policy.json`: valget er låst, og der forvarmes ikke
+- [ ] Kør Forenkl på en halv side efter et par kørsler: "Forventet tid" vises, og skønnet er i nærheden af den faktiske tid. Notér afvigelsen for en hurtig og en langsom model
+- [ ] Med en kold model står der, at modellen indlæses først
+- [ ] Et langt dokument, der deles op: resttiden ved "del x af y" falder nogenlunde jævnt
 
 **Office på nettet: lokal netværksadgang (#74)**
 

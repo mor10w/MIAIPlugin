@@ -47,16 +47,17 @@ export interface Taskpane {
 type Open = (opts: TaskpaneOptions) => Promise<Taskpane>;
 
 /**
+ * Indstillinger, der ellers ville give ekstra modelkald i alle tests, så testene kan tælle kaldene:
+ * forvarmning ved åbning (#102) og kontrollen efter agentens plan (#104). Tests, der afprøver dem,
+ * slår dem til selv, fx med `settings: { agentVerify: true }`.
+ */
+const QUIET = { preload: "off", agentVerify: false };
+
+/**
  * `open` starter mock-model og hosting (direkte eller rigtig bridge), indlæser task pane med
  * simuleret Office.js og rydder op efter testen. Alle porte er dynamiske, så en lokal Ollama
  * på 11434 ikke forstyrrer.
  */
-/**
- * Indstillinger, der ellers ville give ekstra modelkald i alle tests: kontrollen efter agentens plan
- * (#104). Tests, der afprøver den, slår den til med `settings: { agentVerify: true }`.
- */
-const QUIET = { agentVerify: false };
-
 export const test = base.extend<{ open: Open }>({
   open: async ({ page }, use) => {
     const cleanup: (() => Promise<void>)[] = [];

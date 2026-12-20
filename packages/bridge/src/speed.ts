@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { arch, cpus, platform, totalmem } from "node:os";
 import { join } from "node:path";
-import { parseSpeeds, recordSpeed, type CallTiming, type ModelSpeed, type SystemInfo } from "@miai/shared";
+import { parseSpeeds, recordSpeed, type CallTiming, type ModelSpeed, type SpeedRun, type SystemInfo } from "@miai/shared";
 
 /**
  * Modellernes målte hastighed (#100): speed.json i konfigurationsmappen. Kun adresse, modelnavn
@@ -24,10 +24,10 @@ export function readSpeeds(configDir: string): ModelSpeed[] {
 }
 
 /** Lægger en kørsels måling til gennemsnittet for modellen. Må aldrig bryde selve opgavekørslen. */
-export function recordTaskSpeed(configDir: string, baseUrl: string, model: string, timing: CallTiming, at = Date.now()): void {
+export function recordTaskSpeed(configDir: string, baseUrl: string, model: string, timing: CallTiming, at = Date.now(), run?: SpeedRun): void {
   const file = speedFile(configDir);
   try {
-    const next = recordSpeed(readSpeeds(configDir), baseUrl, model, timing, at);
+    const next = recordSpeed(readSpeeds(configDir), baseUrl, model, timing, at, run);
     // Skriv ved siden af og omdøb, så en afbrudt skrivning ikke efterlader en halv fil.
     writeFileSync(`${file}.tmp`, JSON.stringify(next, null, 2));
     renameSync(`${file}.tmp`, file);
