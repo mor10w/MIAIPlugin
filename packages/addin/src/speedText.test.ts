@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelSpeed } from "@miai/shared";
 import { modelOptionLabel } from "./components/TaskModels";
 import { makeT } from "./i18n";
-import { formatGb, formatSeconds, formatTps, speedLine, verdictText } from "./speedText";
+import { formatEta, formatGb, formatSeconds, formatTps, speedLine, verdictText } from "./speedText";
 
 /** Teksterne til modellens hastighed (#100) på dansk og engelsk. */
 
@@ -67,5 +67,22 @@ describe("linjen ved modelvalget", () => {
     expect(modelOptionLabel(da, "da", speeds, "http://127.0.0.1:1234/v1", "qwen3:8b")).toBe("qwen3:8b");
     // Ingen anbefalinger, før eval-kørslerne (#2) har givet en tabel.
     expect(modelOptionLabel(da, "da", speeds, URL, "qwen3:8b", "edit")).toBe("qwen3:8b · ca. 38 tokens/s");
+  });
+});
+
+describe("tidsestimat (#102)", () => {
+  it("sekunder rundes til nærmeste 5, og aldrig under 5", () => {
+    expect(formatEta(da, 5)).toBe("ca. 5 sek.");
+    expect(formatEta(da, 22)).toBe("ca. 20 sek.");
+    expect(formatEta(da, 23)).toBe("ca. 25 sek.");
+    expect(formatEta(da, 1)).toBe("ca. 5 sek.");
+    expect(formatEta(en, 42)).toBe("about 40 sec.");
+  });
+
+  it("fra halvandet minut vises hele minutter", () => {
+    expect(formatEta(da, 89)).toBe("ca. 90 sek.");
+    expect(formatEta(da, 90)).toBe("ca. 2 min.");
+    expect(formatEta(da, 200)).toBe("ca. 3 min.");
+    expect(formatEta(en, 600)).toBe("about 10 min.");
   });
 });

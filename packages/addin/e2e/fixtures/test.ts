@@ -47,6 +47,12 @@ export interface Taskpane {
 type Open = (opts: TaskpaneOptions) => Promise<Taskpane>;
 
 /**
+ * Forvarmning (#102) er slået fra i testene, medmindre en test selv slår den til: ellers ville
+ * hvert panel sende et ekstra kald til mock-modellen ved åbning, og testene tæller dens kald.
+ */
+const QUIET = { preload: "off" };
+
+/**
  * `open` starter mock-model og hosting (direkte eller rigtig bridge), indlæser task pane med
  * simuleret Office.js og rydder op efter testen. Alle porte er dynamiske, så en lokal Ollama
  * på 11434 ikke forstyrrer.
@@ -69,6 +75,7 @@ export const test = base.extend<{ open: Open }>({
       if (opts.mode === "bridge") {
         const endpointExtra = opts.endpoint ?? {};
         const bridge = await startBridge(model.url, {
+          ...QUIET,
           ...opts.settings,
           ...(Object.keys(endpointExtra).length ? { endpoints: [{ id: "mock", name: "Mock", baseUrl: model.url, ...endpointExtra }] } : {}),
         });
@@ -81,7 +88,12 @@ export const test = base.extend<{ open: Open }>({
         cleanup.push(host.stop);
         origin = host.origin;
         // Direkte tilstand: indstillingerne ligger i add-in'ets localStorage – peg dem på mock-modellen.
-        const settings = { endpoints: [{ id: "mock", name: "Mock", baseUrl: model.url, ...opts.endpoint }], activeEndpoint: "mock", ...opts.settings };
+        const settings = {
+          endpoints: [{ id: "mock", name: "Mock", baseUrl: model.url, ...opts.endpoint }],
+          activeEndpoint: "mock",
+          ...QUIET,
+          ...opts.settings,
+        };
         await page.addInitScript((s) => localStorage.setItem("miai.settings.v1", s), JSON.stringify(settings));
       }
 

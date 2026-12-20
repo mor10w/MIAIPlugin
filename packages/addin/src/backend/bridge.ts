@@ -16,6 +16,7 @@ import type {
   TaskRequest,
   TaskView,
   UserTaskFile,
+  WarmResult,
 } from "@miai/shared";
 import type { Backend, KnowledgeApi, UserTaskInfo } from "./types";
 
@@ -96,6 +97,9 @@ export class BridgeBackend implements Backend {
   }
   system() {
     return fetch("/api/system", { headers: H }).then((r) => json<SystemInfo>(r));
+  }
+  warm() {
+    return fetch("/api/warm", { method: "POST", headers: H_NO_BODY }).then((r) => json<WarmResult>(r));
   }
   audit() {
     return fetch("/api/audit", { headers: H }).then((r) => json<AuditEntry[]>(r));
