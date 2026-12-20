@@ -115,7 +115,7 @@ describe("søgning i et langt Word-dokument (#105)", () => {
   it("agenten får delene længere nede som læsestof", () => {
     const msgs = task("agent").buildMessages(
       TaskRequest.parse({
-        context: { host: "word", text: "…", isWholeDocument: true, paragraphs: [p("Indledning")], observations: "[…]\n¶320 Omsætningen steg." },
+        context: { host: "word", text: "…", isWholeDocument: true, paragraphs: [p("Indledning")], searchExcerpts: "[…]\n¶320 Omsætningen steg." },
         params: { prompt: "Skriv konklusionen ind i indledningen" },
       }),
     );

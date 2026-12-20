@@ -109,7 +109,7 @@ export const AGENT_EXCERPT_CHARS = 8_000;
 
 /**
  * Agenten i et langt Word-dokument (#105): den ser de første afsnit med typografi og kan ændre dem.
- * De dele længere nede, der passer til ønsket, får den med som læsestof (`observations`), med
+ * De dele længere nede, der passer til ønsket, får den med som læsestof (`searchExcerpts`), med
  * dokumentets afsnitsnumre – så den kan bruge dem, fx til et resumé øverst. Ændrer intet i `ctx`,
  * hvis hele dokumentet allerede er med, eller søgningen intet finder.
  */
@@ -126,7 +126,7 @@ export async function agentExcerpts(ctx: DocContext, request: string, all: Parag
     last = p.n!;
     lines.push(`¶${p.n} ${p.text}`);
   }
-  return { ...ctx, observations: [ctx.observations, lines.join("\n")].filter(Boolean).join("\n\n").slice(0, 40_000) };
+  return { ...ctx, searchExcerpts: lines.join("\n").slice(0, 40_000) };
 }
 
 /**

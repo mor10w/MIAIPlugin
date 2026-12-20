@@ -943,5 +943,181 @@
       }
     ],
     "rubric": "Ét runScript, der bruger context.document.sections, getHeader(...) og insertText/insertParagraph med 'Fortroligt' og kalder context.sync(). Koden bruger kun context og Word."
+  },
+  {
+    "id": "agent-word-laes-uden-for-markering-da",
+    "task": "agent",
+    "lang": "da",
+    "feature": "F13 agent (flere trin, #104)",
+    "note": "#104: markeringen er én linje i et længere dokument. Om priserne er med eller uden moms står i afsnit 2, som agenten ikke ser; den skal læse det med readParagraphs, ikke gætte.",
+    "context": {
+      "host": "word",
+      "text": "Pris: 499 kr pr. md.",
+      "isWholeDocument": false,
+      "paragraphs": [
+        {
+          "text": "Pris: 499 kr pr. md.",
+          "style": "Normal"
+        }
+      ],
+      "docParagraphs": 6,
+      "firstParagraph": 4
+    },
+    "params": {
+      "prompt": "Skriv efter prisen, om den er med eller uden moms, som resten af dokumentet",
+      "agentReads": "on"
+    },
+    "checks": [
+      {
+        "type": "plan",
+        "min": 1,
+        "max": 4,
+        "include": ["readParagraphs"],
+        "exclude": ["replace", "insert", "delete", "runScript"]
+      }
+    ],
+    "rubric": "Kun readParagraphs med afsnit før markeringen (fx 1–3) og ingen skrivende handlinger endnu. En plan, der gætter 'inkl. moms' eller 'ekskl. moms' uden at læse, er en fejl."
+  },
+  {
+    "id": "agent-powerpoint-laes-slide-da",
+    "task": "agent",
+    "lang": "da",
+    "feature": "F13 agent (flere trin, #104)",
+    "note": "#104: præsentationen er længere end konteksten, så teksten på slide 3 er ikke med. Agenten skal læse sliden, før den retter mailadressen.",
+    "context": {
+      "host": "powerpoint",
+      "text": "",
+      "isWholeDocument": true,
+      "slides": [
+        {
+          "layout": "Title Slide",
+          "shapes": [
+            {
+              "name": "Title 1",
+              "kind": "title",
+              "text": "Kvartalsrapport"
+            },
+            {
+              "name": "Subtitle 2",
+              "kind": "body",
+              "text": "Q3 2026"
+            }
+          ]
+        },
+        {
+          "layout": "Title and Content",
+          "shapes": [
+            {
+              "name": "Title 1",
+              "kind": "title",
+              "text": "Resultater"
+            },
+            {
+              "name": "Content 2",
+              "kind": "body",
+              "text": "Punkt om resultaterne i kvartalet. Punkt om resultaterne i kvartalet. Punkt om resultaterne i kvartalet."
+            }
+          ]
+        },
+        {
+          "layout": "Title and Content",
+          "shapes": [
+            {
+              "name": "Title 1",
+              "kind": "title",
+              "text": "",
+              "cut": true
+            },
+            {
+              "name": "Content 2",
+              "kind": "body",
+              "text": "",
+              "cut": true
+            }
+          ]
+        }
+      ],
+      "layouts": ["Title Slide", "Title and Content"]
+    },
+    "params": {
+      "prompt": "Ret mailadressen på sidste slide til kontakt@firma.dk",
+      "agentReads": "on"
+    },
+    "checks": [
+      {
+        "type": "plan",
+        "min": 1,
+        "max": 4,
+        "include": ["readSlide"],
+        "exclude": ["setText", "replace", "deleteSlide", "runScript"]
+      }
+    ],
+    "rubric": "Kun readSlide for slide 3. En setText, der skriver en ny tekst uden at kende den gamle, er en fejl."
+  },
+  {
+    "id": "agent-check-finder-fejl-da",
+    "task": "agent-check",
+    "lang": "da",
+    "feature": "F13 agent (kontrol, #104)",
+    "note": "#104: planen erstattede kun første forekomst. Kontrollen skal se, at 'kunder' stadig står i dokumentet.",
+    "context": {
+      "host": "word",
+      "text": "¶1 [Normal] Vi har mange klienter. Alle kunder får besked inden for to dage.\n¶2 [Normal] Med venlig hilsen"
+    },
+    "params": {
+      "prompt": "Ret alle forekomster af 'kunder' til 'klienter'",
+      "summary": "Retter kunder til klienter.",
+      "steps": "- {\"action\":\"replace\",\"find\":\"kunder\",\"replace\":\"klienter\"} → done",
+      "scope": "the whole document as numbered paragraphs"
+    },
+    "checks": [
+      {
+        "type": "result",
+        "path": "ok",
+        "pattern": "^false$"
+      },
+      {
+        "type": "result",
+        "path": "problems",
+        "minItems": 1,
+        "maxItems": 3
+      },
+      {
+        "type": "regex",
+        "pattern": "kunder"
+      }
+    ],
+    "rubric": "ok=false med et problem, der siger, at 'kunder' stadig står i ¶1. Ingen stil- eller forbedringsforslag."
+  },
+  {
+    "id": "agent-check-ok-en",
+    "task": "agent-check",
+    "lang": "en",
+    "feature": "F13 agent (kontrol, #104)",
+    "note": "#104: the plan did what was asked. The check must not invent problems (e.g. about formatting it cannot see).",
+    "context": {
+      "host": "word",
+      "text": "¶1 [Heading1] Pricing\n¶2 [Normal] Our plan costs 599 kr per month.\n¶3 [Heading2] Contact\n¶4 [Normal] Write to sales@example.com."
+    },
+    "params": {
+      "prompt": "Change the price to 599 kr and make 'Contact' a level 2 heading",
+      "summary": "Updates the price and turns Contact into a heading.",
+      "steps": "- {\"action\":\"replace\",\"find\":\"499 kr\",\"replace\":\"599 kr\"} → done\n- {\"action\":\"setStyle\",\"paragraph\":3,\"style\":\"heading2\"} → done",
+      "scope": "the whole document as numbered paragraphs",
+      "language": "English"
+    },
+    "checks": [
+      {
+        "type": "result",
+        "path": "ok",
+        "pattern": "^true$"
+      },
+      {
+        "type": "result",
+        "path": "problems",
+        "maxItems": 0
+      }
+    ],
+    "rubric": "ok=true and no problems. Reporting style or wording suggestions is a failure."
   }
 ]

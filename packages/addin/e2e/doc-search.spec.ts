@@ -133,5 +133,25 @@ test("agenten får de dele længere nede, der passer til ønsket, som læsestof"
   const user = tp.model.lastRequest!.messages.at(-1)!.content as string;
   expect(user).toContain("Parts further down the document that match the request, found by search");
   expect(user).toContain(`¶${paras.length} ${ANSWER}`);
-  expect(user).toMatch(/as numbered paragraphs \(only the first \d+ – the document is long\)/);
+  expect(user).toMatch(/Only ¶1–¶\d+ of the document's \d+ paragraphs are shown\./);
+  // Søgefundene er adskilt fra det, agenten selv beder om at læse (#104).
+  expect(user).not.toContain("Paragraphs you asked to read");
+});
+
+test("søgefundene er stadig med, når agenten har læst flere afsnit (#104)", async ({ open }) => {
+  const paras = report();
+  const tp = await open({ host: "Word", apiSets: { WordApi: "1.6" }, paragraphs: paras });
+  tp.model.reply = (body) => {
+    const shown = Number(/Only ¶1–¶(\d+) of the document's/.exec(body.messages.at(-1)!.content as string)?.[1] ?? 0);
+    return tp.model.requests.length === 1
+      ? { json: JSON.stringify({ summary: "", actions: [{ action: "readParagraphs", from: shown + 1, to: shown + 5, reason: "Læser videre" }] }) }
+      : { json: JSON.stringify({ summary: "Intet at ændre.", actions: [] }) };
+  };
+  await tp.tab("Chat");
+  await ask(tp.page, "Tilføj udbyttet til indledningen");
+  await expect(tp.page.getByText("Intet at ændre.")).toBeVisible();
+  expect(tp.model.requests).toHaveLength(2);
+  const second = tp.model.requests[1].messages.at(-1)!.content as string;
+  expect(second).toContain("Parts further down the document that match the request, found by search");
+  expect(second).toContain(`¶${paras.length} ${ANSWER}`);
 });

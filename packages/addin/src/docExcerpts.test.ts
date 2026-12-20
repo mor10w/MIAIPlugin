@@ -72,9 +72,9 @@ describe("uddrag af et langt Word-dokument (#105)", () => {
     const paras = doc("Udbyttet bliver 12 kr. pr. aktie.");
     const ctx = { host: "word" as const, text: "…", isWholeDocument: true, paragraphs: paras.slice(0, 50) };
     const out = await agentExcerpts(ctx, "Skriv udbyttet ind i indledningen", paras);
-    expect(out.observations).toContain(`¶${paras.length} Udbyttet bliver 12 kr. pr. aktie.`);
+    expect(out.searchExcerpts).toContain(`¶${paras.length} Udbyttet bliver 12 kr. pr. aktie.`);
     // Afsnit, agenten allerede ser, gentages ikke.
-    expect(out.observations).not.toMatch(/¶([1-9]|[1-4]\d|50) /);
+    expect(out.searchExcerpts).not.toMatch(/¶([1-9]|[1-4]\d|50) /);
     // Ser agenten hele dokumentet, ændres intet.
     expect(await agentExcerpts({ ...ctx, paragraphs: paras }, "udbyttet", paras)).toEqual({ ...ctx, paragraphs: paras });
   });

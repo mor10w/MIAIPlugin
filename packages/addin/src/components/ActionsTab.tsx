@@ -46,6 +46,7 @@ import { ui, type TaskCategory } from "../theme";
 import { TaskNotices } from "./TaskNotices";
 import { useTask } from "../useTask";
 import { useAgentOptions } from "../useAgentOptions";
+import { checkAgentResult } from "../agentCheck";
 import { planWithReads } from "../agentRun";
 import { AgentPlanView } from "./AgentPlanView";
 import { DesignPreview } from "./DesignPreview";
@@ -199,7 +200,7 @@ export function ActionsTab({
   };
 
   // Kodetilstand og eksport: slået til af brugeren og tilladt af politikken.
-  const { scripts, exportSheet } = useAgentOptions(taskId);
+  const { scripts, exportSheet, verify } = useAgentOptions(taskId);
   // Henvisninger til celler og slides i svar kan klikkes (#22). Konteksten er den, opgaven sidst kørte med.
   const docRefs = useDocRefs(adapter, state.status === "idle" ? null : ctxRef.current);
 
@@ -255,6 +256,8 @@ export function ActionsTab({
         const final = await planWithReads(start, adapter, req, (addresses) => setReading(addresses ? addresses.join(", ") : null)).finally(() =>
           setAgentBusy(false),
         );
+        // Læsninger i Word og PowerPoint (#104) kan have udvidet konteksten, som planen gælder.
+        ctxRef.current = final.planContext;
         setAgentPlan(final.status === "done" ? (final.result as AgentPlan | undefined) : undefined);
       } else await start(task.id, req);
     } catch (err) {
@@ -448,7 +451,29 @@ export function ActionsTab({
                 scripts={scripts}
                 exportSheet={exportSheet}
                 onRetry={(r) =>
-                  void run({ previousError: r.error.slice(0, 2_000), previousCode: r.code.slice(0, 3_900), ...(r.partial ? { previousPartial: "true" } : {}) })
+                  void run({
+                    previousError: r.error.slice(0, 2_000),
+                    previousCode: r.code.slice(0, 3_900),
+                    ...(r.partial ? { previousPartial: "true" } : {}),
+                    ...(r.check ? { previousCheck: "true" } : {}),
+                  })
+                }
+                verify={
+                  verify
+                    ? (steps, readBack, signal) =>
+                        checkAgentResult(
+                          api,
+                          {
+                            host: adapter.host,
+                            prompt: params.prompt ?? "",
+                            summary: agentPlan.summary,
+                            steps,
+                            readBack,
+                            language: lang === "da" ? "Danish" : "English",
+                          },
+                          signal,
+                        )
+                    : undefined
                 }
               />
             ) : isDesign && state.status === "done" && state.result !== undefined && ctxRef.current ? (

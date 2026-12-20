@@ -25,6 +25,12 @@ export const DocContext = z.object({
    */
   observations: z.string().max(40_000).optional(),
   /**
+   * Agent i et langt Word-dokument (#105): dele længere nede i dokumentet, som en søgning fandt til
+   * ønsket, som "¶n tekst"-linjer med dokumentets afsnitsnumre ("[…]" = udeladt). Kun til læsning.
+   * Adskilt fra `observations`, som er det, agenten selv har bedt om at læse (#104).
+   */
+  searchExcerpts: z.string().max(40_000).optional(),
+  /**
    * Excel, formelsporing (#76): den markerede celles præcedenter som en kompakt liste (adresse,
    * formel, værdi, fejl), sporet af add-in'et i Excels afhængighedsgraf. Data, ikke instruktioner.
    */
@@ -56,6 +62,13 @@ export const DocContext = z.object({
     )
     .max(5_000)
     .optional(),
+  /**
+   * Word, agent-tilstand (#104): antal afsnit i hele dokumentet, og hvilket afsnit i dokumentet
+   * markeringens første afsnit er (1 = første). Fortæller modellen, hvad den ikke ser, så den kan
+   * læse med readParagraphs. Udeladt, når det ikke kunne bestemmes.
+   */
+  docParagraphs: z.number().int().min(0).max(1_000_000).optional(),
+  firstParagraph: z.number().int().min(1).max(1_000_000).optional(),
   /**
    * Word-chatten (#105): dokumentet var for langt til at sendes helt, så `paragraphs` er de afsnit,
    * en søgning fandt til spørgsmålet (med overskrifterne). `paragraphs` = dokumentets antal afsnit med
@@ -104,6 +117,8 @@ export const DocContext = z.object({
               /** title/body = pladsholdere fra layoutet; text = egen tekstboks; other = figur uden tekst. */
               kind: z.enum(["title", "body", "text", "other"]),
               text: z.string().max(10_000),
+              /** PowerPoint (#104): teksten er ikke med, fordi præsentationen er længere end konteksten. Kan læses med readSlide. */
+              cut: z.boolean().optional(),
             }),
           )
           .max(100),
@@ -367,6 +382,12 @@ export const Settings = z.object({
    * af politikken, så organisationen styrer, om agenten må skrive filer på maskinen.
    */
   agentExport: z.boolean().default(false),
+  /**
+   * Kontrol efter agentens plan (#104): det, planen ændrede, læses tilbage, og modellen vurderer i
+   * et ekstra kald, om resultatet svarer til ønsket. Kan slås fra af hensyn til langsomme modeller.
+   * Kontrollen ændrer intet; en rettelse er en ny plan, der skal godkendes.
+   */
+  agentVerify: z.boolean().default(true),
   /** Forvarmning af standardmodellen (#102). Kan forbydes af politikken. */
   preload: PreloadMode.default("local"),
   /** Mappe med brugerdefinerede opgaver (F14). Kun bridge kan læse mapper; tom = <config>/tasks. */

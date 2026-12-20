@@ -42,6 +42,7 @@ import { Markdown } from "./Markdown";
 import { SourceList } from "./SourceList";
 import { looksLikeEditRequest, looksLikeLookup } from "../editIntent";
 import { useAgentOptions } from "../useAgentOptions";
+import { checkAgentResult } from "../agentCheck";
 import { planWithReads } from "../agentRun";
 import { ACCEPT, AttachmentError, IMAGE_TYPES, toAttachment } from "../attach";
 import { ui } from "../theme";
@@ -147,6 +148,8 @@ type Message = ChatMessage & {
   sources?: SourceRef[];
   plan?: AgentPlan;
   planCtx?: DocContext;
+  /** Ønsket, planen blev lavet ud fra – kontrollen efter planen (#104) sammenligner med det. */
+  planPrompt?: string;
   log?: string;
   /** Filer og billeder vedhæftet beskeden (#27). Teksten går med i historikken; billeder sendes kun med selve beskeden. */
   attachments?: Attachment[];
@@ -432,7 +435,8 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
         setMessages((m) => [...m, { role: "assistant", content: data, model: found.model, sources: found.sources }]);
         return makePlan({ ...planExtra, material: chatMaterial([data]).slice(0, 3_900) });
       }
-      setMessages((m) => [...m, { role: "assistant", content: plan.summary, model: final.model, plan, planCtx: ctx }]);
+      // Læsninger i Word og PowerPoint (#104) kan have udvidet konteksten, som planen gælder.
+      setMessages((m) => [...m, { role: "assistant", content: plan.summary, model: final.model, plan, planCtx: final.planContext, planPrompt: prompt }]);
     };
     // Et ønske, der kræver et opslag på nettet ("slå kurserne op og sæt dem i arket"), går til chatten
     // først: agenten kan ikke søge. Svaret har så tallene, og knapperne under det tager dem videre.
@@ -541,14 +545,35 @@ export function ChatTab({ adapter, onUseAgent, active = true }: { adapter: HostA
                   onRetry={
                     i === lastAssistant
                       ? (r) =>
-                          void send(t(r.blocked ? "agentBlockedPrompt" : r.partial ? "agentRetryFailedPrompt" : "agentRetryPrompt"), {
-                            plan: true,
-                            extra: {
-                              previousError: r.error.slice(0, 2_000),
-                              previousCode: r.code.slice(0, 3_900),
-                              ...(r.partial ? { previousPartial: "true" } : {}),
+                          void send(
+                            t(r.blocked ? "agentBlockedPrompt" : r.check ? "agentCheckFixPrompt" : r.partial ? "agentRetryFailedPrompt" : "agentRetryPrompt"),
+                            {
+                              plan: true,
+                              extra: {
+                                previousError: r.error.slice(0, 2_000),
+                                previousCode: r.code.slice(0, 3_900),
+                                ...(r.partial ? { previousPartial: "true" } : {}),
+                                ...(r.check ? { previousCheck: "true" } : {}),
+                              },
                             },
-                          })
+                          )
+                      : undefined
+                  }
+                  verify={
+                    agentOpts.verify
+                      ? (steps, readBack, signal) =>
+                          checkAgentResult(
+                            api,
+                            {
+                              host: adapter.host,
+                              prompt: m.planPrompt ?? "",
+                              summary: m.plan!.summary,
+                              steps,
+                              readBack,
+                              language: lang === "da" ? "Danish" : "English",
+                            },
+                            signal,
+                          )
                       : undefined
                   }
                 />
