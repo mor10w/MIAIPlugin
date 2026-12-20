@@ -12,6 +12,7 @@ import {
   PuzzlePiece20Regular,
   SlideAdd20Regular,
   Sparkle20Regular,
+  TableLightning20Regular,
   TargetArrow20Regular,
   TextBulletListSquare20Regular,
   TextBulletListTree20Regular,
@@ -40,6 +41,7 @@ const META: Record<string, { icon: FluentIcon; category: TaskCategory }> = {
   "find-error": { icon: TargetArrow20Regular, category: "analyze" },
   "generate-formula": { icon: CalculatorMultiple20Regular, category: "analyze" },
   "analyze-data": { icon: DataBarVertical20Regular, category: "analyze" },
+  "fill-range": { icon: TableLightning20Regular, category: "analyze" },
   agent: { icon: BotSparkle20Regular, category: "agent" },
   "design-deck": { icon: DesignIdeas20Regular, category: "present" },
 };

@@ -64,6 +64,32 @@ export interface Overwrite {
   formulas: number;
 }
 
+/** Udfyld efter eksempel (#103): den brugte del af markeringen, læst én gang før kørslen. */
+export interface FillSource {
+  sheet: string;
+  /** Området uden arknavn, fx "A1:C501". */
+  address: string;
+  /** Første rækkes nummer i arket (1 = række 1) og første kolonnes index (0 = A). */
+  row0: number;
+  col0: number;
+  values: unknown[][];
+  /** Markeringen var større end det, der blev læst. */
+  truncated?: boolean;
+}
+
+export interface FillOutcome {
+  /** Celler, der fik en værdi. */
+  written: number;
+  /** Rækker, der ikke blev skrevet, fordi arket er ændret, siden markeringen blev læst. */
+  changed: number;
+  /** Tømmer de udfyldte celler igen og fjerner markeringen. */
+  undo: () => Promise<void>;
+  /** Fjerner markeringen af de udfyldte celler. */
+  unmark?: () => Promise<void>;
+  /** Skrivningen er ét trin i Excels egen fortryd (ExcelApi 1.20). */
+  nativeUndo: boolean;
+}
+
 export interface DesignOutcome {
   /** Antal indsatte slides. */
   inserted: number;
@@ -158,6 +184,17 @@ export interface HostAdapter {
    * den som model. Listen kommer fra =MIAI.MODELS() på et skjult hjælpeark. Returnerer cellens adresse.
    */
   insertModelPicker?(model: string): Promise<string>;
+  /**
+   * Udfyld efter eksempel (#103): læser den brugte del af markeringen, højst `maxRows` rækker.
+   * null = markeringen er tom. Ændrer intet.
+   */
+  readFillSource?(maxRows: number): Promise<FillSource | null>;
+  /**
+   * Udfyld efter eksempel (#103): skriver værdierne i målkolonnen som ét fortryd-trin og markerer
+   * cellerne. En række skrives kun, hvis den står, som da markeringen blev læst (målcellen er stadig
+   * tom, og de andre celler er uændrede) – ellers tælles den som ændret og springes over.
+   */
+  applyFill?(source: FillSource, target: number, cells: { row: number; value: string | number }[], opts?: { onUnmarked?: () => void }): Promise<FillOutcome>;
   /**
    * Hvad er markeret lige nu (#26)? Vises ved chattens skrivefelt, så brugeren ved, hvad modellen får
    * at se. null = intet markeret (så bruges hele dokumentet).

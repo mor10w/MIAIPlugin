@@ -423,6 +423,18 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Kontrollen efter en korrekt plan: bekræftelse, ingen opdigtede problemer om formatering eller kommentarer; notér ventetiden med en langsom model, og at **Stop** afbryder
 - [ ] Indstillinger → Privatliv og politik → *Kontrollér agentens resultat* slået fra: ingen kontrol og intet ekstra kald
 
+**Excel – udfyld efter eksempel (#103)** (simuleringen kender kun de Excel-kald, add-in'et bruger; et ark med 500 tekstrækker, fx posteringer, og en tom kategorikolonne med 3–5 udfyldte eksempler):
+- [ ] Panelet foreslår den tomme kolonne som mål og de andre som input; **Forhåndsvis** viser 10 rækker, og arket er urørt, og Ctrl+Z har intet nyt trin, før der godkendes
+- [ ] 500 rækker med en 4B-model (fx `qwen3:4b`) og en 12–14B-model: notér tiden pr. portion, om tidsestimatet passer, og hvor mange rækker der springes over
+- [ ] Værdierne følger eksemplerne (stavning, sprog), og en række uden nok information ender tom og i listen over sprungne rækker i stedet for at blive gættet
+- [ ] **Stop** midt i kørslen: de rækker, der er nået, står i arket og er markeret, resten er tomme
+- [ ] Microsoft 365 (ExcelApi 1.20): **ét** Ctrl+Z fjerner alle udfyldte værdier og markeringen; panelets **Fortryd** gør det samme i ældre Excel
+- [ ] Skriv i en tom målcelle, mens kørslen er i gang: cellen overskrives ikke, og panelet tæller rækken som ikke skrevet, fordi arket er ændret undervejs
+- [ ] En model, der svarer `=HYPERLINK(...)`: cellen viser teksten med apostrof og er ikke en formel; tal i en talkolonne er tal (højrestillet, kan summeres)
+- [ ] Struktureret output "Ingen": panelet forklarer hvorfor, og **Forhåndsvis** er slået fra
+- [ ] Politik `fillMaxRows: 100` (bridge-politik eller `miai-config.json`): kun de første 100 tomme rækker udfyldes, og **Udfyld flere** tager de næste; `fillMaxRows: 0` slår funktionen fra
+- [ ] Excel på web og en markering med en filtreret tabel: notér, om skjulte rækker udfyldes (de læses som alle andre rækker)
+
 **Agent i PowerPoint – formatering** (præsentation med firmaskabelon, fed ord i en punktliste, farvet tekst):
 - [ ] Erstat et tal i et punkt med fed tekst foran: kun tallet skifter, fed og farve bevares
 - [ ] Ny tekst i en pladsholder: skabelonens skrifttype, størrelse, farve og punkttegn bevares; fed på markerede ord
