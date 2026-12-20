@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CHARS_PER_TOKEN } from "./context.js";
 import type { ModelGroupId } from "./modelGroups.js";
 
 /**
@@ -15,6 +16,11 @@ import type { ModelGroupId } from "./modelGroups.js";
 export interface CallTiming {
   /** Fra forespørgslen blev sendt, til det første synlige tegn kom (første modelkald i kørslen). */
   firstMs?: number;
+  /**
+   * Fra forespørgslen blev sendt, til modellen begyndte at skrive noget som helst – også tænkning
+   * (første modelkald i kørslen). Det er ventetiden, før `genMs` begynder (#102).
+   */
+  waitMs?: number;
   /** Tiden, modellen skrev: fra første til sidste stykke af svaret, inkl. tænkning og værktøjskald. */
   genMs: number;
   /** Tokens, modellen skrev i den tid. */
@@ -24,6 +30,20 @@ export interface CallTiming {
   /** Var modellen indlæst før kaldet? undefined = værktøjet siger det ikke. */
   loaded?: boolean;
 }
+
+/**
+ * Hvor meget en opgave plejer at skrive med en model (#102): grundlaget for tidsestimatet.
+ * Kun tal – hverken input eller svar gemmes.
+ */
+export const TaskLength = z.object({
+  /** Output-tokens pr. kørsel (glidende gennemsnit), inkl. tænkning. */
+  tokens: z.number().nonnegative().max(10_000_000),
+  /** Output-tokens pr. tegn i input (glidende gennemsnit), for kørsler med nok input til at sige noget. */
+  perChar: z.number().nonnegative().max(1_000).optional(),
+  /** Antal kørsler bag tallene. */
+  n: z.number().int().nonnegative().max(1_000_000),
+});
+export type TaskLength = z.infer<typeof TaskLength>;
 
 /** Gennemsnittet for én model på én adresse. */
 export const ModelSpeed = z.object({
@@ -39,6 +59,10 @@ export const ModelSpeed = z.object({
   /** Tid til første tegn i ms (glidende gennemsnit over kald, hvor modellen var indlæst). */
   firstMs: z.number().nonnegative().max(3_600_000).optional(),
   firstSamples: z.number().int().nonnegative().max(1_000_000),
+  /** Ventetid i ms, før modellen begynder at skrive (glidende gennemsnit, samme kald som firstMs). */
+  waitMs: z.number().nonnegative().max(3_600_000).optional(),
+  /** Hvor meget hver opgave plejer at skrive med modellen (opgave-id → tal). */
+  tasks: z.record(z.string().max(80), TaskLength).optional(),
   /** Seneste kørsel (ms siden 1970). */
   lastAt: z.number().nonnegative(),
 });
@@ -57,6 +81,22 @@ const SPEED_ALPHA = 0.3;
 export const WARM_WINDOW_MS = 5 * 60_000;
 /** Der gemmes målinger for højst så mange modeller; de ældste falder ud. */
 export const MAX_SPEED_ENTRIES = 100;
+/** … og for højst så mange opgaver pr. model (brugerdefinerede opgaver tæller med). */
+export const MAX_TASK_LENGTHS = 40;
+/** Under så mange tegn input siger forholdet mellem input og svar ikke noget. */
+export const MIN_RATIO_CHARS = 100;
+
+/** Den kørsel, en måling kommer fra: opgaven og hvor meget tekst den fik at arbejde på. */
+export interface SpeedRun {
+  task: string;
+  /** Tegn i markeringen eller dokumentet (taskInputChars). */
+  inputChars: number;
+}
+
+/** Tegn i det, opgaven arbejder på: markeret tekst eller dokument, og et markeret Excel-område. */
+export function taskInputChars(ctx: { text: string; table?: string }): number {
+  return ctx.text.length + (ctx.table?.length ?? 0);
+}
 
 /** Samme adresse skal give samme nøgle, uanset om den er skrevet med afsluttende skråstreg. */
 export function speedBaseUrl(baseUrl: string): string {
@@ -71,7 +111,7 @@ const ema = (prev: number | undefined, x: number) => (prev === undefined ? x : p
  *    anslået tal ændrer ikke på en målt.
  *  - Tid til første tegn tæller kun, når modellen var indlæst: ellers måles indlæsningen, ikke modellen.
  */
-export function addSpeedSample(prev: ModelSpeed | undefined, baseUrl: string, model: string, t: CallTiming, at: number): ModelSpeed {
+export function addSpeedSample(prev: ModelSpeed | undefined, baseUrl: string, model: string, t: CallTiming, at: number, run?: SpeedRun): ModelSpeed {
   const next: ModelSpeed = prev ? { ...prev } : { baseUrl: speedBaseUrl(baseUrl), model, speedSamples: 0, firstSamples: 0, lastAt: at };
 
   if (t.outputTokens >= MIN_SPEED_TOKENS && t.genMs >= MIN_SPEED_MS) {
@@ -94,16 +134,29 @@ export function addSpeedSample(prev: ModelSpeed | undefined, baseUrl: string, mo
     next.firstMs = ema(next.firstMs, t.firstMs);
     next.firstSamples += 1;
   }
+  if (warm && t.waitMs !== undefined && t.waitMs >= 0) next.waitMs = ema(next.waitMs, t.waitMs);
+
+  // Hvor meget opgaven skrev (#102). Den senest brugte opgave står sidst; de ældste falder ud.
+  if (run && t.outputTokens > 0) {
+    const { [run.task]: old, ...others } = next.tasks ?? {};
+    const ratio = run.inputChars >= MIN_RATIO_CHARS ? t.outputTokens / run.inputChars : undefined;
+    const length: TaskLength = {
+      tokens: ema(old?.tokens, t.outputTokens),
+      ...(ratio !== undefined ? { perChar: ema(old?.perChar, ratio) } : old?.perChar !== undefined ? { perChar: old.perChar } : {}),
+      n: (old?.n ?? 0) + 1,
+    };
+    next.tasks = Object.fromEntries([...Object.entries(others), [run.task, length] as const].slice(-MAX_TASK_LENGTHS));
+  }
 
   next.lastAt = at;
   return next;
 }
 
 /** Lægger en måling ind i listen (nyeste model først beholdes; de ældste falder ud over loftet). */
-export function recordSpeed(list: ModelSpeed[], baseUrl: string, model: string, t: CallTiming, at: number): ModelSpeed[] {
+export function recordSpeed(list: ModelSpeed[], baseUrl: string, model: string, t: CallTiming, at: number, run?: SpeedRun): ModelSpeed[] {
   const url = speedBaseUrl(baseUrl);
   const i = list.findIndex((s) => s.baseUrl === url && s.model === model);
-  const updated = addSpeedSample(i >= 0 ? list[i] : undefined, url, model, t, at);
+  const updated = addSpeedSample(i >= 0 ? list[i] : undefined, url, model, t, at, run);
   const rest = i >= 0 ? [...list.slice(0, i), ...list.slice(i + 1)] : list;
   return [updated, ...rest].sort((a, b) => b.lastAt - a.lastAt).slice(0, MAX_SPEED_ENTRIES);
 }
@@ -144,6 +197,34 @@ export const SPEED_LIMITS: Record<ModelGroupId, readonly [fast: number, ok: numb
 export function speedVerdict(group: ModelGroupId, tokensPerSec: number): SpeedVerdict {
   const [fast, ok] = SPEED_LIMITS[group];
   return tokensPerSec >= fast ? "fast" : tokensPerSec >= ok ? "ok" : "slow";
+}
+
+// ---------------------------------------------------------------------------
+// Tidsestimat (#102)
+// ---------------------------------------------------------------------------
+
+/** Kortere skøn end dette vises ikke: svaret er der, før brugeren når at læse tallet. */
+export const ETA_MIN_SECONDS = 5;
+
+/**
+ * Hvor længe en opgave forventes at tage med en model: ventetiden, før modellen begynder at
+ * skrive, plus det forventede antal tokens delt med modellens hastighed.
+ *  - `scales`: opgaver, der skriver markeringen om (ret, omskriv, oversæt), skriver omtrent lige
+ *    så meget, som de får. Her bruges forholdet mellem input og svar fra tidligere kørsler – og
+ *    uden tidligere kørsler regnes der med et svar på størrelse med input.
+ *  - Andre opgaver (chat, opsummering, agent) skriver nogenlunde det samme uanset input. Her
+ *    bruges gennemsnittet fra tidligere kørsler, og uden dem gives intet skøn.
+ * undefined = intet grundlag. Tallet er et skøn: promptens længde, tænkning og hvad maskinen
+ * ellers laver, flytter det.
+ */
+export function estimateSeconds(speed: ModelSpeed | undefined, run: SpeedRun & { scales: boolean }): number | undefined {
+  if (!speed?.tokensPerSec) return undefined;
+  const known = speed.tasks?.[run.task];
+  let tokens: number | undefined;
+  if (run.scales) tokens = run.inputChars > 0 ? run.inputChars * (known?.perChar ?? 1 / CHARS_PER_TOKEN) : undefined;
+  else tokens = known?.tokens;
+  if (!tokens) return undefined;
+  return (speed.waitMs ?? 0) / 1000 + tokens / speed.tokensPerSec;
 }
 
 // ---------------------------------------------------------------------------

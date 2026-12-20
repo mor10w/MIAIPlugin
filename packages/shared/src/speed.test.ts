@@ -5,11 +5,15 @@ import { clearModelCache, executeTask } from "./engine.js";
 import { parseSseLine, resetRejectedFields } from "./openai.js";
 import {
   addSpeedSample,
+  estimateSeconds,
+  ETA_MIN_SECONDS,
   fittingModelBytes,
   isLoopbackUrl,
   isRecommended,
   MAX_SPEED_ENTRIES,
+  MAX_TASK_LENGTHS,
   memoryFit,
+  MIN_RATIO_CHARS,
   parseSpeeds,
   recordSpeed,
   speedFor,
@@ -19,7 +23,7 @@ import {
   type ModelSpeed,
 } from "./speed.js";
 import { getTask } from "./tasks.js";
-import { Policy, Settings, TaskRequest } from "./types.js";
+import { Policy, Settings, TaskRequest, type TaskEvent } from "./types.js";
 
 /** Modellens hastighed (#100): gennemsnittet, vurderingen pr. opgavetype og motorens måling. */
 
@@ -106,6 +110,65 @@ describe("gennemsnittet pr. adresse og model", () => {
     const good = addSpeedSample(undefined, URL_A, "m", sample(), 1_000);
     expect(parseSpeeds([good, { model: "uden adresse" }, "tekst", { ...good, tokensPerSec: -1 }])).toEqual([good]);
     expect(parseSpeeds({ ikke: "en liste" })).toEqual([]);
+  });
+});
+
+describe("grundlaget for tidsestimatet (#102)", () => {
+  it("hver kørsel gemmer, hvor meget opgaven skrev – og forholdet til input, når der er nok input", () => {
+    const first = addSpeedSample(undefined, URL_A, "m", sample({ outputTokens: 200 }), 1_000, { task: "rewrite", inputChars: 800 });
+    expect(first.tasks).toEqual({ rewrite: { tokens: 200, perChar: 0.25, n: 1 } });
+    const next = addSpeedSample(first, URL_A, "m", sample({ outputTokens: 100 }), 2_000, { task: "rewrite", inputChars: 1_000 });
+    expect(next.tasks!.rewrite.tokens).toBeCloseTo(200 + 0.3 * (100 - 200));
+    expect(next.tasks!.rewrite.perChar).toBeCloseTo(0.25 + 0.3 * (0.1 - 0.25));
+    expect(next.tasks!.rewrite.n).toBe(2);
+  });
+
+  it("en kort markering siger intet om forholdet, men antallet af tokens tæller", () => {
+    const short = addSpeedSample(undefined, URL_A, "m", sample({ outputTokens: 60 }), 1_000, { task: "rewrite", inputChars: MIN_RATIO_CHARS - 1 });
+    expect(short.tasks).toEqual({ rewrite: { tokens: 60, n: 1 } });
+    // Et tidligere forhold bevares, når en senere kørsel er for kort til at ændre det.
+    const long = addSpeedSample(short, URL_A, "m", sample({ outputTokens: 100 }), 2_000, { task: "rewrite", inputChars: 400 });
+    const again = addSpeedSample(long, URL_A, "m", sample({ outputTokens: 10 }), 3_000, { task: "rewrite", inputChars: 20 });
+    expect(again.tasks!.rewrite.perChar).toBe(0.25);
+  });
+
+  it("uden en opgave gemmes intet om længden, og de ældste opgaver falder ud", () => {
+    expect(addSpeedSample(undefined, URL_A, "m", sample(), 1_000).tasks).toBeUndefined();
+    let s: ModelSpeed | undefined;
+    for (let i = 0; i < MAX_TASK_LENGTHS + 3; i++) s = addSpeedSample(s, URL_A, "m", sample(), 1_000 + i, { task: `opgave-${i}`, inputChars: 500 });
+    // En opgave, der bruges igen, rykker bagest og overlever.
+    s = addSpeedSample(s, URL_A, "m", sample(), 9_000, { task: "opgave-3", inputChars: 500 });
+    const ids = Object.keys(s!.tasks!);
+    expect(ids).toHaveLength(MAX_TASK_LENGTHS);
+    expect(ids.at(-1)).toBe("opgave-3");
+    expect(ids).not.toContain("opgave-0");
+  });
+
+  it("ventetiden, før modellen begynder at skrive, gemmes for kald med indlæst model", () => {
+    const warm = addSpeedSample(undefined, URL_A, "m", sample({ waitMs: 400 }), 1_000);
+    expect(warm.waitMs).toBe(400);
+    expect(addSpeedSample(undefined, URL_A, "m", sample({ waitMs: 30_000, loaded: false }), 1_000).waitMs).toBeUndefined();
+  });
+
+  it("opgaver, der skriver markeringen om: skønnet følger inputtets længde", () => {
+    const speed: ModelSpeed = { baseUrl: URL_A, model: "m", tokensPerSec: 20, speedSamples: 3, firstSamples: 0, lastAt: 1 };
+    // Uden tidligere kørsler: et svar på størrelse med input (3,5 tegn pr. token).
+    expect(estimateSeconds(speed, { task: "rewrite", inputChars: 3_500, scales: true })).toBeCloseTo(50);
+    expect(estimateSeconds(speed, { task: "rewrite", inputChars: 7_000, scales: true })).toBeCloseTo(100);
+    // Med tidligere kørsler bruges det målte forhold – fx en model, der tænker, før den svarer.
+    const known = { ...speed, waitMs: 2_000, tasks: { rewrite: { tokens: 900, perChar: 0.5, n: 4 } } };
+    expect(estimateSeconds(known, { task: "rewrite", inputChars: 1_000, scales: true })).toBeCloseTo(2 + 500 / 20);
+    expect(estimateSeconds(speed, { task: "rewrite", inputChars: 0, scales: true })).toBeUndefined();
+  });
+
+  it("andre opgaver: skønnet bygger på, hvad opgaven plejer at skrive – og udebliver uden tidligere kørsler", () => {
+    const speed: ModelSpeed = { baseUrl: URL_A, model: "m", tokensPerSec: 40, speedSamples: 3, firstSamples: 0, lastAt: 1, waitMs: 1_000 };
+    expect(estimateSeconds(speed, { task: "chat", inputChars: 20_000, scales: false })).toBeUndefined();
+    const known = { ...speed, tasks: { chat: { tokens: 600, perChar: 0.03, n: 2 } } };
+    expect(estimateSeconds(known, { task: "chat", inputChars: 20_000, scales: false })).toBeCloseTo(1 + 15);
+    // Uden en målt hastighed er der intet at regne med.
+    expect(estimateSeconds({ ...known, tokensPerSec: undefined }, { task: "chat", inputChars: 1, scales: false })).toBeUndefined();
+    expect(estimateSeconds(undefined, { task: "chat", inputChars: 1, scales: false })).toBeUndefined();
   });
 });
 
@@ -228,6 +291,78 @@ async function timingOf(id = "simplify") {
   });
   return summary.timing;
 }
+
+/** Kører en opgave og samler hændelserne (#102). */
+async function runWith(speed: ModelSpeed | undefined, id: string, text: string) {
+  const s = Settings.parse({ endpoints: [{ id: "x", name: "X", baseUrl: base }], activeEndpoint: "x" });
+  const events: TaskEvent[] = [];
+  const summary = await executeTask(getTask(id)!, TaskRequest.parse({ context: { host: "word", text }, params: { prompt: "Hvad står der?" } }), {
+    settings: s,
+    endpoint: s.endpoints[0],
+    policy: Policy.parse({}),
+    emit: (e) => events.push(e),
+    signal: new AbortController().signal,
+    speed: () => speed,
+  });
+  return { events, summary };
+}
+
+describe("motoren giver et tidsestimat, før modellen kaldes (#102)", () => {
+  const speed = (extra: Partial<ModelSpeed> = {}): ModelSpeed => ({
+    baseUrl: base,
+    model: "m",
+    tokensPerSec: 10,
+    speedSamples: 2,
+    firstSamples: 0,
+    lastAt: 1,
+    ...extra,
+  });
+
+  it("en omskrivning af 700 tegn med 10 tokens/s: ca. 20 sekunder, sendt før svaret", async () => {
+    plan = { wait: 0, gap: 0, reasoning: [], content: ["Svar."], usage: 3 };
+    const { events, summary } = await runWith(speed(), "simplify", "x".repeat(700));
+    const types = events.map((e) => e.type);
+    expect(events.find((e) => e.type === "eta")).toEqual({ type: "eta", seconds: 20 });
+    expect(types.indexOf("eta")).toBeLessThan(types.indexOf("delta"));
+    expect(summary.runInputChars).toBe(700);
+  });
+
+  it("uden målt hastighed, og for korte opgaver, sendes intet skøn", async () => {
+    plan = { wait: 0, gap: 0, reasoning: [], content: ["Svar."], usage: 3 };
+    expect((await runWith(undefined, "simplify", "x".repeat(700))).events.some((e) => e.type === "eta")).toBe(false);
+    // 70 tegn med 10 tokens/s er to sekunder: under grænsen for, hvad der vises.
+    expect(ETA_MIN_SECONDS).toBeGreaterThan(2);
+    expect((await runWith(speed(), "simplify", "x".repeat(70))).events.some((e) => e.type === "eta")).toBe(false);
+  });
+
+  it("chatten får først et skøn, når den har kørt med modellen før", async () => {
+    plan = { wait: 0, gap: 0, reasoning: [], content: ["Svar."], usage: 3 };
+    expect((await runWith(speed(), "chat", "Et dokument.")).events.some((e) => e.type === "eta")).toBe(false);
+    const known = speed({ tasks: { chat: { tokens: 300, n: 5 } } });
+    expect((await runWith(known, "chat", "Et dokument.")).events.find((e) => e.type === "eta")).toEqual({ type: "eta", seconds: 30 });
+  });
+
+  it("er modellen ikke indlæst, siger hændelsen det – også uden et skøn", async () => {
+    plan = { wait: 0, gap: 0, reasoning: [], content: ["Svar."], usage: 3, ollamaLoaded: false };
+    expect((await runWith(undefined, "simplify", "Kort.")).events.find((e) => e.type === "eta")).toEqual({ type: "eta", loading: true });
+    clearModelCache();
+    plan = { ...plan, ollamaLoaded: true };
+    expect((await runWith(undefined, "simplify", "Kort.")).events.some((e) => e.type === "eta")).toBe(false);
+  });
+
+  it("forbindelsestjekket og regnearksfunktionen får intet skøn", async () => {
+    plan = { wait: 0, gap: 0, reasoning: [], content: ["ok"], usage: 1, ollamaLoaded: false };
+    for (const id of ["connection-test", "cell-ask"]) expect((await runWith(speed(), id, "x".repeat(700))).events.some((e) => e.type === "eta")).toBe(false);
+  });
+
+  it("målingen har ventetiden, før modellen begyndte at skrive", async () => {
+    plan = { wait: 80, gap: 30, reasoning: ["Tænker."], content: ["Svar ", "nu."], usage: 9 };
+    const t = (await runWith(undefined, "simplify", "En tekst.")).summary.timing!;
+    expect(t.waitMs!).toBeGreaterThanOrEqual(70);
+    // Første synlige tegn kommer et stykke tænkning senere end det første, modellen skrev.
+    expect(t.firstMs!).toBeGreaterThan(t.waitMs!);
+  });
+});
 
 describe("motoren måler hvert modelkald", () => {
   it("med usage fra serveren: tokens er målt, og tiden går fra første til sidste stykke", async () => {

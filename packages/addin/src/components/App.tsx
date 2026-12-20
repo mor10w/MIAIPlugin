@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { policyReloadPending } from "../csp";
 import {
   Button,
@@ -21,6 +21,7 @@ import { useBackend } from "../backend";
 import type { HostAdapter } from "../hosts";
 import { I18n, makeT, type Lang } from "../i18n";
 import { statusColors, ui, useOfficeTheme } from "../theme";
+import { keepWarm, type WarmKeeper } from "../warm";
 import { ActionsTab } from "./ActionsTab";
 import { CellBar } from "./CellFunctions";
 import { ChatTab, type AgentRequest } from "./ChatTab";
@@ -126,6 +127,16 @@ export function App({ adapter }: { adapter: HostAdapter }) {
     return () => clearInterval(id);
   }, [api, check]);
 
+  // Forvarmning (#102): standardmodellen indlæses, når panelet åbnes, når indstillingerne gemmes,
+  // og når brugeren vender tilbage efter en pause. Backenden afgør, om det er tilladt.
+  const warmer = useRef<WarmKeeper | null>(null);
+  useEffect(() => {
+    const w = keepWarm(api);
+    warmer.current = w;
+    w.now();
+    return () => w.dispose();
+  }, [api]);
+
   const statusText = status.blocked ? t("lnaBadge") : { ok: t("connected"), warn: t("notConnected"), down: t("bridgeDown") }[status.kind];
 
   return (
@@ -220,7 +231,7 @@ export function App({ adapter }: { adapter: HostAdapter }) {
                 />
               </div>
             )}
-            {tab === "settings" && <SettingsTab adapter={adapter} onLanguage={setLang} onSaved={() => void check()} />}
+            {tab === "settings" && <SettingsTab adapter={adapter} onLanguage={setLang} onSaved={() => (void check(), warmer.current?.now())} />}
           </main>
         </div>
       </FluentProvider>
