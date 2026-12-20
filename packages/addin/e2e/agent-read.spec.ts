@@ -38,7 +38,8 @@ test("Word: et langt dokument – agenten læser afsnittene efter det viste, og 
     return plan("Retter mailadressen.", [{ action: "replace", find: "info@firma.dk", replace: "kontakt@firma.dk", reason: "Ny adresse" }]);
   };
   await tp.page.getByRole("button", { name: "Agent: redigér dokumentet", exact: true }).click();
-  await tp.page.getByRole("textbox", { name: "Hvad skal ændres?" }).fill("Ret mailadressen til kontakt@firma.dk");
+  // Ønsket har ingen ord til fælles med kontaktlinjen, så søgningen i lange dokumenter (#105) ikke finder den.
+  await tp.page.getByRole("textbox", { name: "Hvad skal ændres?" }).fill("Opdatér mailadressen nederst");
   await tp.page.getByRole("button", { name: "Kør", exact: true }).click();
   await expect(tp.page.getByText("Foreslåede handlinger")).toBeVisible();
 

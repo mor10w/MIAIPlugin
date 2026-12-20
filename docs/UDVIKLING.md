@@ -423,6 +423,14 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] Kontrollen efter en korrekt plan: bekræftelse, ingen opdigtede problemer om formatering eller kommentarer; notér ventetiden med en langsom model, og at **Stop** afbryder
 - [ ] Indstillinger → Privatliv og politik → *Kontrollér agentens resultat* slået fra: ingen kontrol og intet ekstra kald
 
+**Lange Word-dokumenter (#105)** (en rapport på 100+ sider med overskrifter, fx en årsrapport):
+- [ ] Spørg til noget, der kun står på de sidste sider: svaret er rigtigt, henvisningen `[¶…]` markerer det rigtige afsnit, og under svaret står, at det bygger på uddrag
+- [ ] Direkte tilstand: samme spørgsmål virker med nøgleordssøgning; notér ventetiden før svaret begynder
+- [ ] Bridge med embedding-model (fx bge-m3) under Viden: første spørgsmål indekserer (notér tiden), næste spørgsmål er hurtigt; ret et afsnit og spørg igen – det nye indhold bruges
+- [ ] Et spørgsmål med andre ord end dokumentets (fx "udbytte" om "overskuddet udbetales"): findes med embeddings, ikke uden
+- [ ] *"Hvad handler dokumentet om?"*: begyndelsen sendes, og chatten siger, at dokumentet er afkortet
+- [ ] Audit-loggen har `retrieve`-poster med `doc-search` og intet indhold
+
 **Excel – udfyld efter eksempel (#103)** (simuleringen kender kun de Excel-kald, add-in'et bruger; et ark med 500 tekstrækker, fx posteringer, og en tom kategorikolonne med 3–5 udfyldte eksempler):
 - [ ] Panelet foreslår den tomme kolonne som mål og de andre som input; **Forhåndsvis** viser 10 rækker, og arket er urørt, og Ctrl+Z har intet nyt trin, før der godkendes
 - [ ] 500 rækker med en 4B-model (fx `qwen3:4b`) og en 12–14B-model: notér tiden pr. portion, om tidsestimatet passer, og hvor mange rækker der springes over

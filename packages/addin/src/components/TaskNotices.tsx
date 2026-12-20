@@ -19,7 +19,7 @@ export function contextFixText(t: T, server: ModelServer | undefined): string {
 }
 
 /**
- * Fælles beskeder under et resultat: fejl, afkortet dokument, kontekstgrænse, afbrudt svar
+ * Fælles beskeder under et resultat: fejl, afkortet dokument, uddrag af et langt dokument (#105), kontekstgrænse, afbrudt svar
  * og fremskridt ved opdeling. Bruges af både Handlinger og Chat.
  */
 export function TaskNotices({ state, ctx, inputError }: { state: TaskState; ctx?: DocContext | null; inputError?: string }) {
@@ -50,6 +50,11 @@ export function TaskNotices({ state, ctx, inputError }: { state: TaskState; ctx?
           <MessageBarBody>
             {t("docTruncated", { sent: nf.format(ctx.text.replace(/\n\[… afkortet\]$/, "").length), total: nf.format(ctx.originalChars ?? ctx.text.length) })}
           </MessageBarBody>
+        </MessageBar>
+      )}
+      {ctx?.excerpt && ctx.excerpt.method !== "start" && state.status === "running" && (
+        <MessageBar intent="info" data-testid="doc-excerpts">
+          <MessageBarBody>{t("docExcerpts", { shown: nf.format(ctx.excerpt.shown), total: nf.format(ctx.excerpt.paragraphs) })}</MessageBarBody>
         </MessageBar>
       )}
       {(inputError || state.error) && (

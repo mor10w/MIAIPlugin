@@ -28,6 +28,8 @@ const vec = (text: string) => {
 };
 let embeddingsStatus = 200;
 let embedCalls = 0;
+/** Hver forespørgsel til /v1/embeddings' input (#105: søgningen i dokumentet skal kunne skelnes fra indeksering). */
+const embedInputs: string[][] = [];
 const chatBodies: { messages: { role: string; content: string }[] }[] = [];
 let server: Server;
 let baseUrl: string;
@@ -44,6 +46,7 @@ beforeAll(async () => {
     const b = JSON.parse(await body(req));
     if (req.url?.endsWith("/embeddings")) {
       embedCalls++;
+      embedInputs.push(b.input as string[]);
       if (embeddingsStatus !== 200) {
         res.statusCode = embeddingsStatus;
         return res.end("not found");
@@ -319,6 +322,37 @@ describe("API", () => {
     });
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toMatch(/må ikke indekseres/);
+    await app.close();
+  });
+});
+
+describe("embeddings til søgningen i Word-dokumentet (#105)", () => {
+  const headers = { host: "localhost:1", "x-miai": "1" };
+
+  it("bruger vidensindeksets model på den aktive endpoint og logger kun antal", async () => {
+    store.update({ ...store.getSettings(), auditLog: true });
+    const app = await buildServer({ store, port: 1, knowledge: index });
+    const r = await app.inject({ method: "POST", url: "/api/embed", headers, payload: { texts: ["Fly over 500 km", "Kantinen"], kind: "document" } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().vectors).toEqual([vec("Fly over 500 km"), vec("Kantinen")]);
+    // Ét kald med præcis teksterne (vidensindekset kan indeksere mapperne i baggrunden imens).
+    expect(embedInputs.filter((i) => i.includes("Fly over 500 km"))).toEqual([["Fly over 500 km", "Kantinen"]]);
+    const audit = (await app.inject({ url: "/api/audit", headers })).json() as { kind: string; task?: string; count?: number }[];
+    const entry = audit.find((a) => a.task === "doc-search")!;
+    expect(entry).toMatchObject({ kind: "retrieve", model: "embed-model", status: "ok", count: 2 });
+    expect(JSON.stringify(entry)).not.toContain("Kantinen");
+    await app.close();
+  });
+
+  it("uden embedding-model eller med for meget tekst: afvist uden kald til endpointen", async () => {
+    const app = await buildServer({ store, port: 1, knowledge: index });
+    const tooLong = await app.inject({ method: "POST", url: "/api/embed", headers, payload: { texts: ["x".repeat(4_001)], kind: "query" } });
+    expect(tooLong.statusCode).toBe(400);
+    configure({ embeddingModel: "" });
+    const none = await app.inject({ method: "POST", url: "/api/embed", headers, payload: { texts: ["udbytte"], kind: "query" } });
+    expect(none.statusCode).toBe(409);
+    expect(none.json().code).toBe("NO_EMBEDDINGS");
+    expect(embedInputs.flat().filter((t) => t === "udbytte" || t.startsWith("xxxx"))).toEqual([]);
     await app.close();
   });
 });
