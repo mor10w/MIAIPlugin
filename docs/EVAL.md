@@ -64,6 +64,23 @@ Rapporten har også **bedste model pr. kategori**. Kategorierne er de fem opgave
 
 Web-søgning bruger faste søgeresultater. Der sendes intet på nettet; det er kun modellens beslutning om at søge, der måles.
 
+## Genbrug af prompten (serverens cache)
+
+`npm run cache` måler noget andet end svarenes kvalitet: hvor meget af prompten modelserveren genbruger fra forrige kald i en chat med opslag i brugerens mapper (#102, [ADR-0019](adr/0019-promptens-raekkefoelge-og-serverens-cache.md)).
+
+```bash
+npm run cache -w @miai/evals -- --base-url http://127.0.0.1:8080/v1 --model <navn>
+```
+
+Værktøjet fører den samme samtale på fire spørgsmål to gange: med uddragene ved det seneste spørgsmål (som MIAI gør) og med uddragene i systembeskeden (som før). Resultatet er en Markdown-tabel pr. opstilling med prompt-tokens, genbrugte og beregnede tokens og tiden pr. kald.
+
+- **Genbrugt** og **Beregnet** vises kun, når serveren oplyser dem. llama.cpp gør (`timings.cache_n` og `timings.prompt_n`). Ollamas OpenAI-lag gør ikke; sammenlign tiderne dér.
+- Svarene er skåret ned til 16 tokens, så tiden næsten kun er behandlingen af prompten.
+- Forskellen ses fra tredje spørgsmål, hvor der er tidligere samtale at genbruge. Kør det et par gange; enkelte kald svinger.
+- `--doc-chars` sætter dokumentets længde (standard 6.000 tegn), `--api-key` eller `MIAI_EVAL_API_KEY` en nøgle.
+
+Sæt tabellen ind i ADR-0019 sammen med hardware, værktøj og version.
+
 ## Kandidater
 
 Fra PLAN.md §5 og tilføjelserne i #2:
