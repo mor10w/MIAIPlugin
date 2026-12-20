@@ -121,6 +121,12 @@ export const test = base.extend<{ open: Open }>({
         section: async (name) => {
           const header = page.getByRole("button", { name, exact: true });
           if ((await header.getAttribute("aria-expanded")) !== "true") await header.click();
+          // Sektionerne foldes ud og sammen med en animation (Fluents Collapse), og indholdet under dem
+          // flytter sig imens. Vent, til den er færdig, så et klik ikke rammer, hvor et felt var et øjeblik før.
+          // Spinnere kører uendeligt og tælles ikke med.
+          await page.waitForFunction(() =>
+            document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity),
+          );
         },
         run: async (action) => {
           // En åben handling vises i sit eget trin – gå tilbage til listen først.
