@@ -217,6 +217,8 @@ describe("motoren med lille kontekst", () => {
     const { done } = await run("chat", "Kort tekst.");
     expect(done?.warnings).toContain("small-context");
     expect(done?.context).toEqual({ tokens: 4_096, server: "ollama" });
+    // Chatten holder historikken inden for modellens kontekst (#106).
+    expect(done?.contextTokens).toBe(4_096);
   });
 
   it("advarslen kommer også, når modellen først blev indlæst af kørslen", async () => {
@@ -230,7 +232,9 @@ describe("motoren med lille kontekst", () => {
     expect((await run("simplify", "Kort tekst.")).done?.warnings).toBeUndefined();
     clearModelCache();
     loaded = 32_768;
-    expect((await run("chat", "Kort tekst.")).done?.warnings).toBeUndefined();
+    const big = (await run("chat", "Kort tekst.")).done;
+    expect(big?.warnings).toBeUndefined();
+    expect(big?.contextTokens).toBe(32_768);
   });
 
   it("en prompt over den kendte kontekst afvises før afsendelse, med rettelsen til Ollama", async () => {

@@ -16,6 +16,7 @@ import {
 } from "../agent.js";
 import { AGENT_CHECK_TASK, AgentCheck } from "../agentCheck.js";
 import { citableParagraphs, renderCitableParagraphs } from "../paragraphRefs.js";
+import { CHAT_SUMMARY_MAX_CHARS, CHAT_SUMMARY_TASK } from "../chatSummary.js";
 import {
   CELL_ASK_OPTIMIZED_TOKENS,
   CELL_ASK_TASK,
@@ -83,6 +84,14 @@ const MERMAID_CHART_RULES =
 const TRACE_RULES =
   "The add-in has traced the cells the formula is calculated from through Excel's own dependency graph; that list is the only source for which cells are involved – never guess about cells that are not in it. " +
   "Write every cell address with its sheet name exactly as in the list (e.g. Data!B4) – the user can click an address to jump to the cell.";
+
+/** Resuméet af samtalens ældste beskeder (#106), som chat og agent får i stedet for dem. */
+function earlierSummary(summary: string | undefined): string | undefined {
+  const text = summary?.trim().slice(0, CHAT_SUMMARY_MAX_CHARS);
+  return text
+    ? `Summary of the earlier part of this conversation (the older messages themselves are not included):\n<summary>\n${text}\n</summary>`
+    : undefined;
+}
 
 export const TASKS: TaskDefinition[] = [
   {
@@ -583,6 +592,7 @@ export const TASKS: TaskDefinition[] = [
             ". If something needed is in neither the document nor <material>, return an empty actions list, say in `needs` exactly what must be found (e.g. 'closing prices for NOVO-B.CO and GMAB.CO for the last 30 trading days') and say in the summary that the chat can find it first.",
           "If the request cannot be done with these actions, return an empty actions list and explain why in the summary.",
           `Write summary and reasons in ${req.params.language ?? "Danish"}. Respond with JSON only.`,
+          earlierSummary(req.params.historySummary),
         ),
         // Samtalen (#19): når agenten kører fra chatten, kender den tidligere beskeder, planer og
         // deres udfald, så opfølgninger som "nej, faldende i stedet" kan forstås.
@@ -761,6 +771,7 @@ export const TASKS: TaskDefinition[] = [
             `MIAI's agent is about to carry out the user's request but lacks this data: ${req.params.lookup}. Your ONLY job in this reply is to supply that data: look it up now with web_search (do not ask the user for it), ` +
               "and reply with the data itself – exactly ONE Markdown table when it is numbers, complete rather than a sample – followed by one line naming the sources. " +
               "Do not explain how to change the document, do not mention the agent, and do not draw anything. If the search gives nothing usable, say so in one sentence and give no numbers.",
+          earlierSummary(req.params.historySummary),
           contextNote,
           ctx.surroundings && `Workbook overview (computed by the add-in over the full used range):\n${doc(ctx.surroundings)}`,
         ),
@@ -854,6 +865,34 @@ export const TASKS: TaskDefinition[] = [
         req.params.steps && `Actions that ran, with their result:\n${req.params.steps}`,
         `The document now (${req.params.scope ?? "the changed part"}):\n${doc(req.context.text)}`,
       ),
+    ],
+  },
+  {
+    // Lange samtaler (#106): de ældste beskeder lægges sammen til ét resumé, som chat og agent får i
+    // stedet for dem. Kaldes kun fra chatten, mellem to svar – derfor ingen hosts.
+    id: CHAT_SUMMARY_TASK,
+    internal: true,
+    label: { da: "Resumé af samtalen", en: "Conversation summary" },
+    description: {
+      da: "Lægger de ældste beskeder i en lang samtale sammen til et kort resumé.",
+      en: "Condenses the oldest messages of a long conversation into a short summary.",
+    },
+    hosts: [],
+    input: "prompt",
+    output: { kind: "text", format: "plain" },
+    params: [],
+    applyModes: [],
+    temperature: 0.2,
+    tuning: () => ({ noTools: true, noThinking: true, maxTokens: 900 }),
+    buildMessages: (req) => [
+      system(
+        req,
+        "You condense the earlier part of a conversation between a user and MIAI, an assistant in Microsoft Office, so the conversation can continue without the old messages.",
+        "Keep what matters for the rest of the conversation: the user's questions and wishes, facts and numbers from the answers, decisions, changes made to the document (and whether they were carried out), and open questions. Leave out greetings and repetition.",
+        `Write at most 200 words as short bullet points in ${req.params.language ?? "Danish"}. If an earlier summary is given, merge it with the new messages into ONE summary.`,
+        ONLY_RESULT,
+      ),
+      user(req.params.previous?.trim() && `Earlier summary:\n${doc(req.params.previous.trim())}`, `Messages to condense:\n${doc(req.context.text)}`),
     ],
   },
   {

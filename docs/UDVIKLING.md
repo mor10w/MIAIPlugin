@@ -431,6 +431,14 @@ Afprøves i nyeste Chrome og Edge med det hostede add-in (GitHub Pages) mod Olla
 - [ ] *"Hvad handler dokumentet om?"*: begyndelsen sendes, og chatten siger, at dokumentet er afkortet
 - [ ] Audit-loggen har `retrieve`-poster med `doc-search` og intet indhold
 
+**Chathistorik (#106)** (Word på Windows, Mac og web):
+- [ ] Opdatér fra en version før #106 med en gemt samtale: samtalen er der stadig efter opdateringen
+- [ ] Mac (WKWebView): samtalen huskes efter genstart af Word; notér, om IndexedDB bruges (DevTools → Application) eller localStorage
+- [ ] En lang samtale med en model med 8k kontekst: "Opsummerer ældre beskeder…" vises mellem to svar, linjen med **Vis resumé** står i samtalen, og svarene husker det, der står i resuméet
+- [ ] Svar med `[¶12]`: luk og åbn task pane – linket markerer stadig afsnittet
+- [ ] Gem dokumentet under et nyt navn: den tomme chat foreslår samtalen fra det gamle navn, og den kan fortsættes
+- [ ] **Slet al chathistorik** under Indstillinger: ingen samtaler er tilbage i nogen dokumenter
+
 **Excel – udfyld efter eksempel (#103)** (simuleringen kender kun de Excel-kald, add-in'et bruger; et ark med 500 tekstrækker, fx posteringer, og en tom kategorikolonne med 3–5 udfyldte eksempler):
 - [ ] Panelet foreslår den tomme kolonne som mål og de andre som input; **Forhåndsvis** viser 10 rækker, og arket er urørt, og Ctrl+Z har intet nyt trin, før der godkendes
 - [ ] 500 rækker med en 4B-model (fx `qwen3:4b`) og en 12–14B-model: notér tiden pr. portion, om tidsestimatet passer, og hvor mange rækker der springes over

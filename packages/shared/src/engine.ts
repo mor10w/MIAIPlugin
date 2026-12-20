@@ -495,15 +495,24 @@ export async function executeTask(task: TaskDefinition, req: ParsedTaskRequest, 
   // Lille kontekst (#73): agent og chat har brug for plads til systemprompt, dokument og historik.
   // Ollama kender først konteksten, når modellen er indlæst – det er den nu, så spørg igen.
   let context: { tokens: number; server?: ModelServer } | undefined;
+  let knownContext = contextTokens;
   if (task.id === "agent" || task.id === "chat") {
     const d = contextTokens || details.server !== "ollama" ? details : await modelDetails(ep, model, { signal, client, fresh: true });
+    knownContext = d.contextTokens;
     if (d.contextTokens && d.contextTokens < MIN_AGENT_CONTEXT) {
       warnings.add("small-context");
       context = { tokens: d.contextTokens, ...(d.server ? { server: d.server } : {}) };
     }
   }
 
-  emit({ type: "done", usage, stopReason, warnings: warnings.size ? [...warnings] : undefined, ...(context ? { context } : {}) });
+  emit({
+    type: "done",
+    usage,
+    stopReason,
+    warnings: warnings.size ? [...warnings] : undefined,
+    ...(context ? { context } : {}),
+    ...(knownContext ? { contextTokens: knownContext } : {}),
+  });
   return {
     model,
     output,

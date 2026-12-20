@@ -35,7 +35,7 @@ export const MODEL_GROUPS = [
     id: "chat",
     label: { da: "Chat", en: "Chat" },
     hint: { da: "Spørgsmål og svar om dokumentet", en: "Questions and answers about the document" },
-    tasks: ["chat"],
+    tasks: ["chat", "chat-summary"],
   },
 ] as const;
 

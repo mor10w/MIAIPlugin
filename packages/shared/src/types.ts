@@ -226,6 +226,8 @@ export type TaskEvent =
       warnings?: TaskWarning[];
       /** Ved small-context: modellens kontekst og værktøjet, så UI'et kan vise den rigtige rettelse (#73). */
       context?: { tokens: number; server?: "ollama" | "lmstudio" };
+      /** Modellens kontekst i tokens, når den kendes – chatten holder historikken inden for den (#106). */
+      contextTokens?: number;
     };
 
 // ---------------------------------------------------------------------------

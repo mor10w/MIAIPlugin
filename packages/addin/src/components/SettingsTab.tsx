@@ -68,6 +68,7 @@ import { modelOptionLabel, TaskModels } from "./TaskModels";
 import { ModelSpeedInfo } from "./ModelSpeedInfo";
 import { KnowledgeSection } from "./KnowledgeSection";
 import { InstructionsSection } from "./InstructionsSection";
+import { openChatHistory } from "../chatHistory";
 
 /** Kendte værktøjer (fælles liste i shared, #4) + "Andet" til alt andet. */
 const PRESETS: KnownTool[] = [...KNOWN_TOOLS, { id: "custom", name: "Andet / Other", baseUrl: "http://127.0.0.1:8000/v1", structuredOutput: "none" }];
@@ -169,6 +170,8 @@ export function SettingsTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [testing, setTesting] = useState(false);
+  /** Chathistorikken er slettet for alle dokumenter (#106). */
+  const [historyCleared, setHistoryCleared] = useState(false);
   const [preset, setPreset] = useState(PRESETS[1].id);
   const [showAudit, setShowAudit] = useState(false);
   /** Guiden vises automatisk, når den aktive endpoint ikke svarer (#4). */
@@ -620,6 +623,22 @@ export function SettingsTab({
                 onChange={(_, d) => setSettings({ ...settings, chatHistory: d.checked })}
               />
             </Field>
+            {/* Historikken ligger i IndexedDB (#106): den kan slettes for alle dokumenter på én gang. */}
+            <div className={s.row}>
+              <Button
+                size="small"
+                icon={<Delete20Regular />}
+                onClick={() =>
+                  void openChatHistory()
+                    .then((h) => h.clearAll())
+                    .then(() => setHistoryCleared(true))
+                    .catch(() => {})
+                }
+              >
+                {t("chatHistoryClearAll")}
+              </Button>
+              {historyCleared && <Caption1 role="status">{t("chatHistoryCleared")}</Caption1>}
+            </div>
             {/* Kontrol efter agentens plan (#104): til som standard; koster et ekstra kald. */}
             <Field hint={t("agentVerifyHint")}>
               <Switch

@@ -22,6 +22,8 @@ export interface TaskState {
   warnings?: TaskWarning[];
   /** Ved small-context: modellens kontekst og værktøjet (#73). */
   context?: { tokens: number; server?: "ollama" | "lmstudio" };
+  /** Modellens kontekst i tokens, når motoren kender den (#106). */
+  contextTokens?: number;
   /** Fremskridt ved opdeling af lange tekster (map-reduce). */
   step?: { done: number; total: number };
   /** Forventet varighed i sekunder (#102), ud fra modellens hastighed og tidligere kørsler. */
@@ -109,6 +111,7 @@ export function useTask() {
                   stopReason: e.stopReason,
                   warnings: e.warnings,
                   context: e.context,
+                  contextTokens: e.contextTokens,
                   step: undefined,
                   remainingSeconds: undefined,
                 }));
