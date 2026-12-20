@@ -403,6 +403,11 @@ export const Policy = z.object({
    * vises skrivebeskyttet under Indstillinger og kan ikke fjernes af brugeren.
    */
   instructions: HostInstructions.optional(),
+  /**
+   * Udfyld efter eksempel (#103): loft over antal rækker pr. kørsel. 0 slår opgaven fra. Udeladt =
+   * standardloftet (FILL_DEFAULT_MAX_ROWS). Motoren afviser kørsler over loftet.
+   */
+  fillMaxRows: z.number().int().min(0).max(50_000).optional(),
 });
 export type Policy = z.infer<typeof Policy>;
 

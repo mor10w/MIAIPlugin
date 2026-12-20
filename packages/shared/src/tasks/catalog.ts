@@ -13,6 +13,7 @@ import {
   type TaskDefinition,
   type TextFormat,
 } from "./definition.js";
+import { FILL_RANGE_TASK, fillMessages, FillResult } from "../fill.js";
 import { doc, EXCEL_SCOPE_RULES, LANG_OPTIONS, ONLY_RESULT, SOURCES_RULE, sourcesBlock, sourcesData, system, TONE_OPTIONS, user } from "./prompts.js";
 import { FormulaResult, GrammarResult, SlidesResult } from "./results.js";
 
@@ -751,6 +752,32 @@ export const TASKS: TaskDefinition[] = [
         user(req.params.prompt, req.sources.length ? sourcesData(req.sources) : undefined),
       ];
     },
+  },
+  {
+    // Udfyld en kolonne efter eksempel (#103). Add-in'et kalder opgaven én gang pr. portion rækker
+    // og har sin egen visning (forhåndsvisning, fremdrift, stop); se fill.ts.
+    id: FILL_RANGE_TASK,
+    label: { da: "Udfyld efter eksempel", en: "Fill by example" },
+    description: {
+      da: "Udfyld en kolonne række for række ud fra de andre kolonner, fx kategorier. Du godkender de første rækker, før resten køres.",
+      en: "Fill a column row by row from the other columns, e.g. categories. You approve the first rows before the rest is run.",
+    },
+    hosts: ["excel"],
+    input: "selection",
+    output: { kind: "json", schema: FillResult, schemaName: "fill" },
+    params: [
+      {
+        name: "prompt",
+        label: { da: "Hvad skal kolonnen indeholde?", en: "What should the column contain?" },
+        kind: "text",
+        placeholder: { da: "Fx: Kategorisér som Mad, Transport eller Andet", en: "E.g. Categorise as Food, Transport or Other" },
+      },
+    ],
+    applyModes: [],
+    // Samme række skal give samme værdi; tænkning og søgning gør kun mange små kald langsommere.
+    temperature: 0,
+    tuning: () => ({ noTools: true, noThinking: true }),
+    buildMessages: fillMessages,
   },
   {
     // Regnearksfunktionen =MIAI.ASK(prompt; input; optimized; model) (#80). Kaldes kun fra
